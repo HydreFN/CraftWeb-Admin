@@ -4,9 +4,28 @@ Transforme des vidéos YouTube longues (podcasts, interviews, formations) en ext
 
 Tout tourne en local : SQLite pour l'état, WhisperX pour la transcription, l'API Anthropic (Claude) pour la sélection et les titres, ffmpeg pour la découpe, l'API YouTube pour l'upload.
 
-> **État : phase 2** (ingestion, transcription, sélection, bornes, titres, découpe, miniatures, revue web). La publication arrive en phase 3, le suivi en phase 4.
+> **État : phase 2 + application Windows** (ingestion, transcription, sélection, bornes, titres, découpe, miniatures, revue, interface graphique). La publication arrive en phase 3, le suivi en phase 4.
 
-## Installation pas à pas
+## Windows 10/11 : installation en un clic (recommandé)
+
+1. Ouvre la page **Releases** du dépôt et télécharge `Clipper-Setup-x.y.z.exe`.
+2. Lance-le. Windows peut afficher « Windows a protégé votre ordinateur », car l'installateur n'est pas signé : **Informations complémentaires → Exécuter quand même**. Aucun droit administrateur n'est demandé.
+3. Laisse cochés « raccourci sur le bureau » et « Installer WhisperX + CUDA ». L'installateur embarque FFmpeg (avec NVENC), deno et uv ; il installe ensuite Python 3.12, l'application, puis WhisperX et PyTorch CUDA (≈ 3 Go). Une connexion Internet est nécessaire.
+4. Ouvre **Clipper** depuis le bureau → **Réglages** : colle la clé Anthropic et le jeton Hugging Face, clique **Tester**.
+5. **Composants** : vérifie la carte NVIDIA, CUDA actif et NVENC disponible. Si WhisperX manque, le bouton **Installer / réparer WhisperX** s'en charge.
+
+| Écran | Contenu |
+|---|---|
+| Vidéos | coller une URL ou importer un fichier, lancer/arrêter le traitement, progression par étape, journal en direct, coût |
+| Revue | lecteur, titres, miniature, valider/rejeter/ajuster, raccourcis clavier |
+| Réglages | clés API, dossier des vidéos, modèle et langue de transcription, modèles Claude, durées, encodeur, miniatures, cookies YouTube |
+| Composants | GPU, CUDA, FFmpeg/NVENC, deno, WhisperX ; installation de WhisperX |
+
+Emplacements : application dans `%LOCALAPPDATA%\Programs\Clipper`, réglages, clés, prompts et base dans `%APPDATA%\Clipper`, vidéos et clips dans `Vidéos\Clipper`. Menu Démarrer → **Réparer Clipper** réinstalle les composants. La désinstallation conserve tes vidéos et réglages.
+
+Optimisations GPU (RTX) : WhisperX en float16 avec TF32, lot de 16 (12 Go de VRAM) ; découpe encodée en NVENC avec décodage CUDA ; repli automatique sur le processeur si le GPU échoue.
+
+## Installation manuelle (développement, ligne de commande)
 
 ### 1. Outils système
 

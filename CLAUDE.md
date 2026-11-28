@@ -7,7 +7,8 @@ Le dépôt contient aussi `craftweb-admin.html`, sans rapport avec Clipper : ne 
 
 ## Phases
 1. ✅ Ingestion (yt-dlp), transcription (WhisperX), sélection (Claude).
-2. ✅ Bornes, titres, découpe ffmpeg, miniatures, revue web (FastAPI). — en attente du OK utilisateur
+2. ✅ Bornes, titres, découpe ffmpeg, miniatures, revue web (FastAPI).
+   ✅ Application Windows : interface graphique, Setup.exe, GPU (NVENC, CUDA). Publiée par GitHub Actions dans les Releases.
 3. Publication YouTube + quota.
 4. Suivi (Analytics) + export CSV.
 Après chaque phase : démo sur une vraie vidéo **chez l'utilisateur** (le conteneur cloud est bloqué par YouTube et n'a pas les clés), attendre son OK.
@@ -20,11 +21,20 @@ Python ≥ 3.11 · SQLite (`sqlite3` stdlib, pas d'ORM) · typer (CLI) · yt-dlp
 pip install -e ".[whisperx,dev]"   # ou ".[dev]" sans WhisperX (tests)
 pytest                             # tests (aucun réseau, tout est simulé)
 clipper add URL | run | status | candidates ID | review | publish | stats
+python -m clipper.gui              # application de bureau (extra [gui] = pywebview)
+python -m clipper.gui --selftest   # autotest sans fenêtre (utilisé par la CI après installation)
 ```
+
+## Application Windows et publication
+- `.github/workflows/windows-release.yml` (runner windows-latest, à chaque push qui touche le code) : `packaging/fetch-tools.ps1` (uv, FFmpeg BtbN gpl-shared avec NVENC, deno) → tests pytest sur Windows → wheel → `ISCC packaging/clipper.iss` → installation silencieuse → autotest → installation de WhisperX (CPU) → capture de la fenêtre → Release `v<version de pyproject>` (asset remplacé si le tag existe).
+- Pour publier une nouvelle version : augmenter `version` dans `pyproject.toml`.
+- Installé : `{app}\runtime` (Python de l'appli, `pythonw -m clipper.gui`), `{app}\whisperx-env` (torch CUDA via `uv pip --torch-backend auto`), `{app}\bin` ajouté au PATH par `system.prepare_environment()`. Réglages utilisateur dans `%APPDATA%\Clipper` (`config.yaml` + `config.local.yaml` écrit par l'interface + `.env`).
+- `packaging/install-deps.ps1` : PowerShell 5.1, encodé UTF-8 avec BOM ; repasser `ErrorActionPreference` à `Continue` autour des exécutables natifs (stderr).
+- Impossible à tester ici : CUDA réel, NVENC réel, WebView2. La CI couvre l'installation, l'autotest et WhisperX CPU.
 
 ## Architecture (`clipper/`)
 - `config.py` : `load_config()` fusionne `DEFAULTS` + `config.yaml`, charge `.env`. `cfg.path(key)`, `cfg.video_dir(yid)`.
-- `db.py` : schéma, `STAGES` (added → downloaded → transcribed → selected → bounded → titled → cut → ready), `CLIP_STATUSES` (candidate, rejected_bounds, approved, rejected), colonnes ajoutées à chaud via `_ensure_columns`. Écritures en transaction.
+- `db.py` : schéma (vidéos `kind` youtube|local, `link_youtube_id`), `STAGES` (added → downloaded → transcribed → selected → bounded → titled → cut → ready), `CLIP_STATUSES` (candidate, rejected_bounds, approved, rejected), colonnes ajoutées à chaud via `_ensure_columns`. Écritures en transaction.
 - `ingest.py` : `expand_url` (vidéo/playlist/chaîne → ids), `download` (jamais deux fois).
 - `transcript.py` : mots `{w,s,e,spk}` → phrases `{i,start,end,spk,text}` → texte `[i] mm:ss S1: …` pour Claude.
 - `transcribe.py` : `Transcriber` (protocole), `WhisperXTranscriber`, `transcribe_cached`.
@@ -37,6 +47,11 @@ clipper add URL | run | status | candidates ID | review | publish | stats
 - `pipeline.py` : `add_url`, étapes `step_*`, `run_all` (une vidéo en échec n'arrête pas les autres), `apply_adjustment` (revue).
 - `review.py` + `templates/` + `static/` : FastAPI ; API JSON `/api/clip/{id}/(status|meta|adjust|thumbnail)`, médias `/media/{id}/(video|thumb|frame/k)`.
 - `cli.py` : commandes typer.
+- `whisper_worker.py` : script autonome exécuté par le Python de whisperx-env (`PROGRESS`/`INFO` sur stdout, `--check`).
+- `system.py` : dossiers (installé / dev), premier lancement, `.env`, tests de clés, diagnostic GPU/ffmpeg/deno/WhisperX.
+- `jobs.py` : `JobManager` (un travail à la fois, progression, annulation) et `LogBuffer` (journal pour l'interface ; ne pas nommer un attribut `lock` dans un `logging.Handler`).
+- `webapp.py` : application FastAPI complète (`SETTINGS` = schéma du formulaire de réglages), `review.register()` y ajoute la revue.
+- `gui.py` : serveur uvicorn sur un port libre + fenêtre pywebview (`NativeApi` : sélecteurs de fichiers), repli navigateur, `--selftest`.
 
 ## Conventions
 - Commentaires, docstrings, logs et messages CLI **en français**.
