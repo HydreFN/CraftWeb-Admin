@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Réglages — Clipper{% endblock %}
+{% block body %}
+<h1>Réglages</h1>
+
+<section class="card">
+  <h2>Clés API</h2>
+  <p class="muted">Enregistrées uniquement sur ce PC, dans <code id="config-dir"></code>.</p>
+  <div id="keys"></div>
+  <div class="help-box">
+    <p><b>Anthropic</b> : crée une clé sur <a href="https://console.anthropic.com/settings/keys" target="_blank">console.anthropic.com</a> (Settings → API keys). Elle sert à choisir les clips et à écrire les titres.</p>
+    <p><b>Hugging Face</b> : crée un jeton « Read » sur <a href="https://huggingface.co/settings/tokens" target="_blank">huggingface.co/settings/tokens</a>, puis accepte les conditions du modèle <a href="https://huggingface.co/pyannote/speaker-diarization-community-1" target="_blank">pyannote/speaker-diarization-community-1</a>. Il sert à distinguer les locuteurs.</p>
+  </div>
+</section>
+
+<form id="settings-form"></form>
+
+<section class="card">
+  <h2>Prompts et fichiers</h2>
+  <p class="muted">Les prompts de sélection et de titres sont des fichiers texte modifiables sans toucher au programme.</p>
+  <div class="row-buttons">
+    <button type="button" class="secondary" data-open="prompts">Ouvrir le dossier des prompts</button>
+    <button type="button" class="secondary" data-open="config">Ouvrir le dossier de configuration</button>
+    <button type="button" class="secondary" data-open="data">Ouvrir le dossier des vidéos</button>
+  </div>
+</section>
+<div class="savebar"><button id="save" class="primary">Enregistrer les réglages</button></div>
+{% endblock %}
+{% block scripts %}<script src="/static/settings.js"></script>{% endblock %}

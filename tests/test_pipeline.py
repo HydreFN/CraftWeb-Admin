@@ -70,7 +70,7 @@ def fake_call_factory(prompts):
 
 
 def fake_download_factory(source):
-    def fake_download(cfg, yid, url):
+    def fake_download(cfg, yid, url, progress=None):
         if yid == "bad00000000":
             raise RuntimeError("vidéo indisponible")
         d = cfg.video_dir(yid)

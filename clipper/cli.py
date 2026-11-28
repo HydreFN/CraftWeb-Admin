@@ -84,7 +84,7 @@ def review(port: Optional[int] = typer.Option(None, help="Port local (défaut : 
 
     import uvicorn
 
-    from .review import create_app
+    from .webapp import create_app
 
     cfg = _state["cfg"]
     host = cfg["review"]["host"]

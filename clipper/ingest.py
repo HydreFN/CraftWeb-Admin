@@ -1,9 +1,12 @@
 """Ingestion : expansion d'une URL (vidéo, playlist, chaîne) et téléchargement via yt-dlp."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 from .config import Config
@@ -95,7 +98,58 @@ def expand_url(url: str, icfg: dict | None = None) -> list[dict]:
     return videos
 
 
-def download(cfg: Config, youtube_id: str, url: str) -> tuple[Path, dict]:
+VIDEO_EXTENSIONS = (".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v", ".mts", ".ts", ".wmv", ".flv")
+
+
+def local_id(path: Path) -> str:
+    """Identifiant stable d'un fichier local (chemin + taille) : un même fichier n'est jamais ajouté deux fois."""
+    p = Path(path).resolve()
+    digest = hashlib.sha1(f"{str(p).lower()}|{p.stat().st_size}".encode()).hexdigest()[:12]
+    return f"local-{digest}"
+
+
+def probe_media(path: Path) -> dict:
+    """Durée et présence d'audio/vidéo d'un fichier, via ffprobe."""
+    proc = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type",
+                           "-of", "json", str(path)], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace",
+                          creationflags=0x08000000 if sys.platform == "win32" else 0)
+    if proc.returncode != 0:
+        raise RuntimeError(f"fichier illisible par ffprobe : {proc.stderr.strip()[-200:]}")
+    data = json.loads(proc.stdout or "{}")
+    kinds = {s.get("codec_type") for s in data.get("streams", [])}
+    return {"duration": float(data.get("format", {}).get("duration") or 0),
+            "has_video": "video" in kinds, "has_audio": "audio" in kinds}
+
+
+def describe_local(path: Path) -> dict:
+    """Infos d'un fichier local à ajouter : {id, url, title, duration}. Lève une erreur s'il est inutilisable."""
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"fichier introuvable : {path}")
+    info = probe_media(path)
+    if not (info["has_video"] and info["has_audio"]):
+        raise RuntimeError("le fichier doit contenir une piste vidéo et une piste audio")
+    return {"id": local_id(path), "url": str(path.resolve()), "title": path.stem, "duration": info["duration"]}
+
+
+def prepare_local(cfg: Config, youtube_id: str, path_str: str, title: str | None,
+                  link_youtube_id: str | None) -> tuple[Path, dict]:
+    """« Téléchargement » d'un fichier local : on l'utilise sur place et on écrit info.json."""
+    path = Path(path_str)
+    if not path.is_file():
+        raise FileNotFoundError(f"fichier introuvable (déplacé ou supprimé ?) : {path}")
+    info_path = cfg.video_dir(youtube_id) / "info.json"
+    meta = {"id": youtube_id, "title": title or path.stem, "channel": None,
+            "duration": probe_media(path)["duration"], "webpage_url": None,
+            "link_youtube_id": link_youtube_id, "local_path": str(path)}
+    tmp = info_path.with_suffix(".json.part")
+    tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(info_path)
+    return path, meta
+
+
+def download(cfg: Config, youtube_id: str, url: str, progress=None) -> tuple[Path, dict]:
     """Télécharge en meilleure qualité dans data/videos/<id>/. Ne retélécharge jamais.
 
     Renvoie (chemin du fichier source, métadonnées réduites).
@@ -115,6 +169,13 @@ def download(cfg: Config, youtube_id: str, url: str) -> tuple[Path, dict]:
         "continuedl": True,  # reprend un téléchargement interrompu
         "retries": 5,
     }
+    if progress:
+        def hook(d: dict) -> None:
+            if d.get("status") == "downloading":
+                total = d.get("total_bytes") or d.get("total_bytes_estimate")
+                if total:
+                    progress(100.0 * d.get("downloaded_bytes", 0) / total)
+        opts["progress_hooks"] = [hook]
     log.info("%s : téléchargement en meilleure qualité…", youtube_id)
     with _ydl(opts, icfg) as ydl:
         info = ydl.extract_info(url, download=True)

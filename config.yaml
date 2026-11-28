@@ -26,7 +26,8 @@ transcription:
   language: fr                # null = détection automatique
   device: auto                # auto / cuda / cpu
   compute_type: auto          # auto = float16 sur GPU, int8 sur CPU
-  batch_size: 16              # baisser à 4 si la mémoire GPU manque
+  batch_size: 16              # 16 convient à 12 Go de VRAM (RTX 4070 Ti) ; baisser à 4 si la mémoire manque
+  python: null                # Python de l'environnement WhisperX ; null = détection automatique
   diarize: true               # locuteurs (nécessite HF_TOKEN)
   min_speakers: null
   max_speakers: null
@@ -72,12 +73,20 @@ titles:
   # (lien avec timecode), {timecode} (mm:ss), {channel}.
   description_footer: |
     Extrait de « {source_title} » (à {timecode}) : {source_url}
+  # Variante pour un fichier importé sans vidéo YouTube d'origine (pas de lien possible).
+  description_footer_local: |
+    Extrait de « {source_title} » (à {timecode}).
 
 cut:
+  # auto = carte NVIDIA (NVENC) si disponible, sinon processeur. Forcer : nvenc ou x264.
+  encoder: auto
+  nvenc_preset: p5            # p1 (rapide) … p7 (meilleure compression)
+  nvenc_cq: 19                # qualité NVENC (équivalent du crf)
+  hwaccel: true               # décodage de la source sur le GPU quand on encode en NVENC
   width: 1920
   height: 1080                # 16:9 ; bandes noires si la source a un autre format
-  crf: 18                     # qualité H.264 (plus bas = meilleur et plus lourd)
-  preset: medium              # ultrafast … veryslow (plus lent = fichier plus petit)
+  crf: 18                     # qualité x264 (plus bas = meilleur et plus lourd)
+  preset: medium              # x264 : ultrafast … veryslow (plus lent = fichier plus petit)
   audio_bitrate: 192k
   loudness_lufs: -14          # cible de loudness intégrée (norme YouTube)
   true_peak: -1.0

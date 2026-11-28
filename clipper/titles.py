@@ -63,11 +63,21 @@ def source_link(youtube_id: str, start: float) -> str:
     return f"https://www.youtube.com/watch?v={youtube_id}&t={int(start)}s"
 
 
+def link_id(video) -> str | None:
+    """Identifiant YouTube à utiliser dans les liens (None pour un fichier local sans origine connue)."""
+    keys = video.keys() if hasattr(video, "keys") else []
+    if "link_youtube_id" in keys:
+        return video["link_youtube_id"]
+    return video["youtube_id"]
+
+
 def build_description(body: str, cfg: Config, video, start: float) -> str:
     """Texte de Claude + pied de description (lien et timecode source) défini dans config.yaml."""
-    footer = cfg["titles"]["description_footer"].format(
+    yid = link_id(video)
+    template = cfg["titles"]["description_footer"] if yid else cfg["titles"]["description_footer_local"]
+    footer = template.format(
         source_title=video["title"] or "",
-        source_url=source_link(video["youtube_id"], start),
+        source_url=source_link(yid, start) if yid else "",
         timecode=fmt_ts(start),
         channel=video["channel"] or "",
     )

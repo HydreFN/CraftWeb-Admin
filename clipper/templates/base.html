@@ -4,11 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Clipper{% endblock %}</title>
-<link rel="stylesheet" href="/static/review.css">
+<link rel="icon" href="/static/icon.png">
+<link rel="stylesheet" href="/static/app.css">
 </head>
-<body>
-<header class="top"><a href="/" class="brand">Clipper</a>{% block header %}{% endblock %}</header>
-<main>{% block body %}{% endblock %}</main>
+<body class="{{ 'desktop' if desktop else '' }}">
+<nav class="sidebar">
+  <a class="logo" href="/"><img src="/static/icon.png" alt=""><span>Clipper</span></a>
+  <a href="/" class="nav {{ 'on' if active == 'dashboard' else '' }}">
+    <svg viewBox="0 0 24 24"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>Vidéos</a>
+  <a href="/next" class="nav {{ 'on' if active == 'review' else '' }}">
+    <svg viewBox="0 0 24 24"><path d="M10 16.5l6-4.5-6-4.5v9zM12 2a10 10 0 100 20 10 10 0 000-20zm0 18a8 8 0 110-16 8 8 0 010 16z"/></svg>Revue</a>
+  <a href="/settings" class="nav {{ 'on' if active == 'settings' else '' }}">
+    <svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3h-4l-.3 2.9a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 000 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.3-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5-2.1-1.6zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z"/></svg>Réglages</a>
+  <a href="/components" class="nav {{ 'on' if active == 'components' else '' }}">
+    <svg viewBox="0 0 24 24"><path d="M15 9H9v6h6V9zm-2 4h-2v-2h2v2zm8-2V9h-2V7a2 2 0 00-2-2h-2V3h-2v2h-2V3H9v2H7a2 2 0 00-2 2v2H3v2h2v2H3v2h2v2a2 2 0 002 2h2v2h2v-2h2v2h2v-2h2a2 2 0 002-2v-2h2v-2h-2v-2h2zm-4 6H7V7h10v10z"/></svg>Composants</a>
+  <div class="side-foot" id="side-job"></div>
+</nav>
+<div class="page">
+  {% block top %}{% endblock %}
+  <main>{% block body %}{% endblock %}</main>
+</div>
+<div id="toast" class="toast" hidden></div>
+<script src="/static/common.js"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

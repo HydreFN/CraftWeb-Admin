@@ -22,6 +22,12 @@ STAGES = ["added", "downloaded", "transcribed", "selected", "bounded", "titled",
 #   rejected        rejeté en revue
 CLIP_STATUSES = ("candidate", "rejected_bounds", "approved", "rejected")
 
+# Colonnes ajoutées avec l'application Windows (import de fichiers locaux).
+VIDEO_COLUMNS_V3 = {
+    "kind": "TEXT NOT NULL DEFAULT 'youtube'",  # youtube | local
+    "link_youtube_id": "TEXT",                  # vidéo YouTube d'origine (liens des descriptions)
+}
+
 # Colonnes ajoutées en phase 2 (ajoutées à chaud aux bases de la phase 1).
 CLIP_COLUMNS_V2 = {
     "orig_start": "REAL",          # bornes proposées par Claude, avant recalage
@@ -116,6 +122,11 @@ class DB:
         self.conn.executescript(SCHEMA)
         self.conn.commit()
         self._ensure_columns("clips", CLIP_COLUMNS_V2)
+        self._ensure_columns("videos", VIDEO_COLUMNS_V3)
+        # Bases antérieures : le lien source d'une vidéo YouTube est son propre identifiant.
+        self.conn.execute("UPDATE videos SET link_youtube_id = youtube_id"
+                          " WHERE kind = 'youtube' AND link_youtube_id IS NULL")
+        self.conn.commit()
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
@@ -137,16 +148,30 @@ class DB:
     # ── Vidéos ──────────────────────────────────────────────
 
     def add_video(self, youtube_id: str, url: str, title: str | None = None,
-                  duration: float | None = None) -> bool:
-        """Ajoute une vidéo. Renvoie False si elle est déjà connue (doublon ignoré)."""
+                  duration: float | None = None, kind: str = "youtube",
+                  link_youtube_id: str | None = None) -> bool:
+        """Ajoute une vidéo. Renvoie False si elle est déjà connue (doublon ignoré).
+
+        Pour un fichier local, `youtube_id` est un identifiant interne « local-… » et
+        `link_youtube_id` l'éventuelle vidéo YouTube d'origine.
+        """
         ts = now_iso()
+        if kind == "youtube":
+            link_youtube_id = youtube_id
         with self.tx() as c:
             cur = c.execute(
-                "INSERT OR IGNORE INTO videos (youtube_id, url, title, duration, added_at, updated_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (youtube_id, url, title, duration, ts, ts),
+                "INSERT OR IGNORE INTO videos (youtube_id, url, title, duration, kind, link_youtube_id,"
+                " added_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (youtube_id, url, title, duration, kind, link_youtube_id, ts, ts),
             )
         return cur.rowcount == 1
+
+    def delete_video(self, video_id: int) -> None:
+        """Retire une vidéo et tout ce qui s'y rattache de la base (les fichiers restent sur disque)."""
+        with self.tx() as c:
+            for table in ("clips", "costs", "transcripts"):
+                c.execute(f"DELETE FROM {table} WHERE video_id = ?", (video_id,))
+            c.execute("DELETE FROM videos WHERE id = ?", (video_id,))
 
     def get_video(self, video_id: int) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()

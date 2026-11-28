@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Composants — Clipper{% endblock %}
+{% block body %}
+<div class="title-row"><h1>Composants</h1><div class="grow"></div>
+  <button id="refresh" class="secondary">Vérifier à nouveau</button></div>
+<p class="muted">État des outils utilisés par Clipper sur ce PC.</p>
+<div id="components" class="components"><div class="card muted">Vérification en cours (quelques secondes)…</div></div>
+
+<section class="card" id="wx-card" hidden>
+  <h2>Installer WhisperX + CUDA</h2>
+  <p>Télécharge environ 3 Go (PyTorch avec CUDA pour ta carte NVIDIA, WhisperX, pyannote). Compter 5 à 15 minutes selon la connexion. Le modèle de transcription (≈ 3 Go) sera ensuite téléchargé à la première transcription.</p>
+  <button id="install-wx" class="primary">Installer / réparer WhisperX</button>
+  <div id="install-log" class="logs small" hidden></div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/components.js"></script>{% endblock %}

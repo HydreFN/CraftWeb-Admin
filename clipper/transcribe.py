@@ -1,6 +1,6 @@
 """Transcription horodatée au mot, avec locuteurs, mise en cache (jamais deux fois).
 
-Moteur v1 : WhisperX en local (`pip install -e .[whisperx]`). Un autre moteur
+Moteur v1 : WhisperX en local, dans un processus séparé (`whisper_worker.py`). Un autre moteur
 (Deepgram…) peut être ajouté en implémentant `Transcriber.transcribe`.
 """
 from __future__ import annotations
@@ -25,72 +25,76 @@ class Transcriber(Protocol):
 
 
 class WhisperXTranscriber:
+    """Lance `whisper_worker.py` dans un sous-processus.
+
+    Avantages : l'environnement WhisperX (torch + CUDA, ~3 Go) reste séparé de
+    l'application, la mémoire GPU est entièrement rendue à la fin, un plantage
+    CUDA ne fait pas tomber l'interface, et la transcription peut être annulée.
+    """
+
     name = "whisperx"
 
-    def __init__(self, tcfg: dict):
+    def __init__(self, tcfg: dict, python: str | None = None, progress=None, cancel=None):
         self.cfg = tcfg
-
-    def _device(self) -> tuple[str, str]:
-        device = self.cfg.get("device", "auto")
-        if device == "auto":
-            import torch
-            device = "cuda" if torch.cuda.is_available() else "cpu"
-        compute = self.cfg.get("compute_type", "auto")
-        if compute == "auto":
-            compute = "float16" if device == "cuda" else "int8"
-        return device, compute
+        self.python = python or whisper_python(tcfg)
+        self.progress = progress   # progress(étape, pourcentage)
+        self.cancel = cancel       # cancel() -> bool : True pour interrompre
+        self.worker = Path(__file__).with_name("whisper_worker.py")
 
     def transcribe(self, media_path: Path) -> dict:
-        try:
-            import whisperx
-        except ImportError as exc:  # message clair plutôt qu'une trace Python
-            raise RuntimeError("WhisperX n'est pas installé : pip install -e '.[whisperx]'") from exc
+        import subprocess
+        import sys
+        import tempfile
 
-        device, compute = self._device()
-        language = self.cfg.get("language") or None
-        log.info("WhisperX %s sur %s (%s)…", self.cfg["model"], device, compute)
-        audio = whisperx.load_audio(str(media_path))
-        model = whisperx.load_model(self.cfg["model"], device, compute_type=compute, language=language)
-        result = model.transcribe(audio, batch_size=int(self.cfg.get("batch_size", 16)), language=language)
-        language = result.get("language") or language
-        del model
-
-        log.info("Alignement des mots (%s)…", language)
-        align_model, meta = whisperx.load_align_model(language_code=language, device=device)
-        result = whisperx.align(result["segments"], align_model, meta, audio, device,
-                                return_char_alignments=False)
-        del align_model
-
-        if self.cfg.get("diarize", True):
-            token = os.environ.get("HF_TOKEN")
-            if not token:
-                log.warning("HF_TOKEN absent : diarisation ignorée, un seul locuteur")
-            else:
-                log.info("Diarisation des locuteurs…")
-                pipeline = _diarization_pipeline(whisperx, token, device)
-                diar = pipeline(audio, min_speakers=self.cfg.get("min_speakers"),
-                                max_speakers=self.cfg.get("max_speakers"))
-                result = whisperx.assign_word_speakers(diar, result)
-
-        return {"language": language, "words": normalize_words(result["segments"])}
-
-
-def _diarization_pipeline(whisperx, token: str, device: str):
-    """L'emplacement et la signature de DiarizationPipeline varient selon la version de WhisperX."""
-    try:
-        from whisperx.diarize import DiarizationPipeline
-    except ImportError:
-        DiarizationPipeline = whisperx.DiarizationPipeline  # anciennes versions
-    try:
-        return DiarizationPipeline(token=token, device=device)
-    except TypeError:
-        return DiarizationPipeline(use_auth_token=token, device=device)
+        worker = self.worker
+        opts = {k: self.cfg.get(k) for k in ("model", "language", "device", "compute_type", "batch_size",
+                                              "diarize", "min_speakers", "max_speakers")}
+        opts["hf_token"] = os.environ.get("HF_TOKEN")
+        with tempfile.TemporaryDirectory(prefix="clipper-wx-") as tmp:
+            opts_path, out = Path(tmp) / "opts.json", Path(tmp) / "out.json"
+            opts_path.write_text(json.dumps(opts), encoding="utf-8")
+            cmd = [self.python, "-u", str(worker), str(media_path), str(out), str(opts_path)]
+            log.info("WhisperX %s (processus séparé)…", self.cfg["model"])
+            flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                    encoding="utf-8", errors="replace", creationflags=flags)
+            tail: list[str] = []
+            for line in proc.stdout:  # type: ignore[union-attr]
+                line = line.rstrip()
+                if self.cancel and self.cancel():
+                    proc.kill()
+                    raise RuntimeError("transcription annulée")
+                if line.startswith("PROGRESS "):
+                    step, _, pct = line[9:].rpartition(" ")
+                    if self.progress:
+                        try:
+                            self.progress(step, float(pct))
+                        except ValueError:
+                            pass
+                elif line.startswith("INFO "):
+                    log.info("WhisperX : %s", line[5:])
+                elif line:
+                    tail = (tail + [line])[-15:]
+                    log.debug("WhisperX : %s", line)
+            code = proc.wait()
+            if code != 0 or not out.exists():
+                detail = "\n".join(tail[-6:]) or f"code {code}"
+                raise RuntimeError(f"WhisperX a échoué :\n{detail}")
+            raw = json.loads(out.read_text(encoding="utf-8"))
+        return {"language": raw.get("language"), "words": normalize_words(raw["segments"])}
 
 
-def get_transcriber(cfg: Config) -> Transcriber:
+def whisper_python(tcfg: dict) -> str:
+    """Python de l'environnement WhisperX : config, sinon variable d'environnement, sinon celui-ci."""
+    import sys
+
+    return tcfg.get("python") or os.environ.get("CLIPPER_WHISPER_PYTHON") or sys.executable
+
+
+def get_transcriber(cfg: Config, progress=None, cancel=None) -> Transcriber:
     engine = cfg["transcription"]["engine"]
     if engine == "whisperx":
-        return WhisperXTranscriber(cfg["transcription"])
+        return WhisperXTranscriber(cfg["transcription"], progress=progress, cancel=cancel)
     raise ValueError(f"Moteur de transcription inconnu : {engine}")
 
 

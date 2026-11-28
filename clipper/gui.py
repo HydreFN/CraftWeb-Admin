@@ -1,0 +1,177 @@
+"""Application de bureau Clipper : serveur local + fenêtre native (WebView2 sous Windows).
+
+Lancement : pythonw -m clipper.gui   (c'est ce que fait le raccourci du bureau)
+Diagnostic : python -m clipper.gui --selftest
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import socket
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from . import system
+
+log = logging.getLogger("clipper.gui")
+
+VIDEO_TYPES = ("Vidéos (*.mp4;*.mkv;*.mov;*.webm;*.avi;*.m4v;*.mts;*.ts;*.wmv;*.flv)", "Tous les fichiers (*.*)")
+FONT_TYPES = ("Polices (*.ttf;*.otf)", "Tous les fichiers (*.*)")
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def start_server(app, port: int):
+    import uvicorn
+
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning",
+                                           log_config=None))
+    thread = threading.Thread(target=server.run, name="clipper-server", daemon=True)
+    thread.start()
+    for _ in range(200):
+        if server.started:
+            break
+        time.sleep(0.05)
+    if not server.started:
+        raise RuntimeError("le serveur local n'a pas démarré")
+    return server, thread
+
+
+class NativeApi:
+    """Fonctions appelables depuis la page (window.pywebview.api.*)."""
+
+    def _window(self):
+        import webview
+
+        return webview.windows[0]
+
+    def _dialog(self, kind: str, file_types=()):
+        import webview
+
+        dialog = webview.FileDialog.FOLDER if kind == "folder" else webview.FileDialog.OPEN
+        result = self._window().create_file_dialog(dialog, file_types=file_types)
+        if not result:
+            return None
+        return result[0] if isinstance(result, (list, tuple)) else result
+
+    def choose_video(self):
+        return self._dialog("open", VIDEO_TYPES)
+
+    def choose_folder(self):
+        return self._dialog("folder")
+
+    def choose_file(self):
+        return self._dialog("open", FONT_TYPES)
+
+
+def boot():
+    """Prépare l'environnement et la configuration ; renvoie (cfg, chemin de config)."""
+    from .config import load_config
+    from .log import setup_logging
+
+    system.prepare_environment()
+    cfg_path = system.ensure_user_config()
+    cfg = load_config(cfg_path)
+    setup_logging(cfg.path("log"))
+    return cfg
+
+
+def run_window() -> int:
+    from .webapp import create_app
+
+    cfg = boot()
+    app = create_app(cfg, desktop=True)
+    port = free_port()
+    server, thread = start_server(app, port)
+    url = f"http://127.0.0.1:{port}/"
+    log.info("Clipper démarré (%s)", url)
+    try:
+        import webview
+
+        icon = Path(__file__).with_name("static") / "icon.png"
+        webview.create_window("Clipper", url, js_api=NativeApi(), width=1440, height=920, min_size=(1100, 680),
+                              text_select=True, background_color="#14151C")
+        webview.start(private_mode=False, storage_path=str(system.user_config_dir() / "webview"),
+                      icon=str(icon))
+    except Exception as exc:  # pas de WebView2 : on se rabat sur le navigateur par défaut
+        log.warning("Fenêtre native indisponible (%s) : ouverture dans le navigateur", exc)
+        import webbrowser
+
+        webbrowser.open(url)
+        try:
+            while thread.is_alive():
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            pass
+    app.state.clipper.jobs.cancel()
+    server.should_exit = True
+    thread.join(timeout=5)
+    return 0
+
+
+def selftest() -> int:
+    """Vérification sans fenêtre (utilisée par l'intégration continue après installation)."""
+    import json
+    import shutil
+    import urllib.request
+
+    from .webapp import create_app
+
+    cfg = boot()
+    report = {"python": sys.version.split()[0], "app_home": str(system.app_home()),
+              "config": str(cfg.source), "data_dir": str(cfg.data_dir),
+              "ffmpeg": shutil.which("ffmpeg"), "ffprobe": shutil.which("ffprobe"), "deno": shutil.which("deno")}
+    try:
+        import webview  # noqa: F401
+
+        report["pywebview"] = True
+    except Exception as exc:
+        report["pywebview"] = f"ERREUR {exc}"
+    app = create_app(cfg, desktop=False)
+    port = free_port()
+    server, thread = start_server(app, port)
+    pages = {}
+    for path in ("/", "/settings", "/components", "/api/state", "/api/settings", "/static/app.css"):
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=200) as r:
+            pages[path] = r.status
+    report["pages"] = pages
+    comps = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/components", timeout=300).read())
+    report["components"] = {k: v.get("detail") for k, v in comps.items() if isinstance(v, dict)}
+    server.should_exit = True
+    thread.join(timeout=5)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    ok = (all(code == 200 for code in pages.values()) and report["ffmpeg"] and report["ffprobe"]
+          and report["pywebview"] is True)
+    print("SELFTEST " + ("OK" if ok else "ÉCHEC"))
+    return 0 if ok else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="clipper-gui")
+    parser.add_argument("--selftest", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        return selftest() if args.selftest else run_window()
+    except Exception:
+        # pythonw n'a pas de console : on écrit l'erreur dans un fichier et on prévient l'utilisateur.
+        crash = system.user_config_dir() / "crash.log"
+        crash.parent.mkdir(parents=True, exist_ok=True)
+        crash.write_text(traceback.format_exc(), encoding="utf-8")
+        if sys.platform == "win32" and not args.selftest:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(
+                0, f"Clipper n'a pas pu démarrer.\n\nDétail : {crash}\n\n"
+                   "Essaie « Réparer Clipper » dans le menu Démarrer.", "Clipper", 0x10)
+        raise
+
+
+if __name__ == "__main__":
+    sys.exit(main())

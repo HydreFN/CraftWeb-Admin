@@ -5,10 +5,10 @@ import json
 import logging
 from pathlib import Path
 
+from typing import Callable
+
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
-from jinja2 import Environment, FileSystemLoader, select_autoescape
 from pydantic import BaseModel
 
 from .bounds import describe
@@ -18,7 +18,6 @@ from .pipeline import apply_adjustment, build_clip_thumbnail
 from .transcript import fmt_ts
 
 log = logging.getLogger("clipper.review")
-HERE = Path(__file__).parent
 
 
 class StatusIn(BaseModel):
@@ -70,29 +69,18 @@ def clip_json(clip) -> dict:
     }
 
 
-def create_app(cfg: Config) -> FastAPI:
-    app = FastAPI(title="Clipper — revue", docs_url=None, redoc_url=None)
-    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
-    env = Environment(loader=FileSystemLoader(HERE / "templates"), autoescape=select_autoescape())
+def register(app: FastAPI, get_cfg: Callable[[], Config], render: Callable[..., str]) -> None:
+    """Routes de la revue des clips (pages, API JSON, fichiers médias)."""
 
     def db() -> DB:
         # Une connexion par requête : sqlite3 n'aime pas être partagé entre fils d'exécution.
-        return DB(cfg.path("db"))
+        return DB(get_cfg().path("db"))
 
     def get_clip_or_404(d: DB, clip_id: int):
         clip = d.get_clip(clip_id)
         if not clip:
             raise HTTPException(404, "clip introuvable")
         return clip
-
-    @app.get("/", response_class=HTMLResponse)
-    def index():
-        d = db()
-        rows = []
-        for v in d.list_videos():
-            counts = d.count_clips(v["id"])
-            rows.append({"v": v, "counts": counts, "todo": counts.get("candidate", 0)})
-        return env.get_template("index.html").render(rows=rows)
 
     @app.get("/video/{video_id}", response_class=HTMLResponse)
     def video_page(video_id: int):
@@ -103,7 +91,8 @@ def create_app(cfg: Config) -> FastAPI:
         clips = [clip_json(c) for c in d.list_clips(video_id) if c["status"] != "rejected_bounds"]
         rejected = [c for c in d.list_clips(video_id) if c["status"] == "rejected_bounds"]
         clips.sort(key=lambda c: (-(c["score"] or 0)))
-        return env.get_template("video.html").render(
+        return render(
+            "video.html", active="review",
             # « </ » échappé : un titre contenant </script> ne peut pas casser la page.
             v=v, clips=clips, clips_json=json.dumps(clips, ensure_ascii=False).replace("</", "<\\/"),
             rejected=rejected, describe=describe)
@@ -165,7 +154,7 @@ def create_app(cfg: Config) -> FastAPI:
     def adjust_clip(clip_id: int, body: AdjustIn):
         d = db()
         get_clip_or_404(d, clip_id)
-        err = apply_adjustment(cfg, d, clip_id, body.d_start, body.d_end)
+        err = apply_adjustment(get_cfg(), d, clip_id, body.d_start, body.d_end)
         if err:
             raise HTTPException(400, err)
         return clip_json(d.get_clip(clip_id))
@@ -176,7 +165,7 @@ def create_app(cfg: Config) -> FastAPI:
         d = db()
         clip = get_clip_or_404(d, clip_id)
         index = clip["frame_index"] if body.index is None else body.index
-        build_clip_thumbnail(cfg, d, d.get_video(clip["video_id"]), clip, index)
+        build_clip_thumbnail(get_cfg(), d, d.get_video(clip["video_id"]), clip, index)
         return clip_json(d.get_clip(clip_id))
 
     def _file(path: str | None) -> FileResponse:
@@ -200,4 +189,9 @@ def create_app(cfg: Config) -> FastAPI:
             raise HTTPException(404, "image absente")
         return _file(frames[k])
 
-    return app
+
+def create_app(cfg: Config) -> FastAPI:
+    """Application complète (tableau de bord + revue) pour une config donnée (CLI, tests)."""
+    from .webapp import create_app as full
+
+    return full(cfg)

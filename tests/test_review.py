@@ -35,7 +35,9 @@ def ready(tmp_path_factory, source_video):
 def test_pages_et_fichiers(ready):
     cfg, db, client = ready
     vid = db.get_video_by_yt("good0000000")["id"]
-    assert "Titre good0000000" in client.get("/").text
+    assert client.get("/").status_code == 200
+    state = client.get("/api/state").json()
+    assert state["videos"][0]["title"] == "Titre good0000000" and state["videos"][0]["done"]
     page = client.get(f"/video/{vid}")
     assert page.status_code == 200 and "window.CLIPS" in page.text and "écarté" in page.text
     assert client.get("/next", follow_redirects=False).headers["location"] == f"/video/{vid}"

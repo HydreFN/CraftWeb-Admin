@@ -63,7 +63,7 @@ function card(c, idx) {
           <span>Début</span><button data-act="ds" data-v="-1">−1 s</button><button data-act="ds" data-v="1">+1 s</button>
           <span>Fin</span><button data-act="de" data-v="-1">−1 s</button><button data-act="de" data-v="1">+1 s</button>
           <button data-act="apply" class="primary" ${p.ds || p.de ? "" : "disabled"}>Appliquer</button>
-          <a href="${window.SOURCE_URL}&t=${Math.floor(c.start)}s" target="_blank" rel="noopener" class="src">Source à ${c.start_ts}</a>
+          ${window.SOURCE_URL ? `<a href="${window.SOURCE_URL}&t=${Math.floor(c.start)}s" target="_blank" rel="noopener" class="src">Source à ${c.start_ts}</a>` : `<span class="src muted">Source à ${c.start_ts}</span>`}
         </div>
       </div>
       <div class="thumb">

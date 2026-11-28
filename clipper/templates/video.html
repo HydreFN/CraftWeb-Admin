@@ -1,9 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ v.title or v.youtube_id }} — Clipper{% endblock %}
-{% block header %}
-<span class="vtitle">{{ v.title or v.youtube_id }}</span>
-<span id="progress" class="muted"></span>
-<button class="ghost" id="help-btn" title="Raccourcis (?)">?</button>
+{% block top %}
+<header class="top">
+  <a href="/" class="back" title="Retour aux vidéos">←</a>
+  <span class="vtitle">{{ v.title or v.youtube_id }}</span>
+  <span id="progress" class="muted"></span>
+  <button class="ghost" id="help-btn" title="Raccourcis (?)">?</button>
+</header>
 {% endblock %}
 {% block body %}
 <div id="help" class="help" hidden>
@@ -35,9 +38,8 @@
   </ul>
 </details>
 {% endif %}
-<div id="toast" class="toast" hidden></div>
 {% endblock %}
 {% block scripts %}
-<script>window.CLIPS = {{ clips_json|safe }}; window.SOURCE_URL = "https://www.youtube.com/watch?v={{ v.youtube_id }}";</script>
+<script>window.CLIPS = {{ clips_json|safe }}; window.SOURCE_URL = {{ (("https://www.youtube.com/watch?v=" ~ v.link_youtube_id) if v.link_youtube_id else "") | tojson }};</script>
 <script src="/static/review.js"></script>
 {% endblock %}

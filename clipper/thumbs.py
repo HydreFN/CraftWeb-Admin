@@ -8,6 +8,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from .cut import NO_WINDOW
+
 log = logging.getLogger("clipper.thumbs")
 
 THUMB_W, THUMB_H = 1280, 720
@@ -43,7 +45,7 @@ def extract_frames(src: Path, out_dir: Path, start: float, end: float, n: int = 
                   f"crop={THUMB_W}:{THUMB_H}")
             proc = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{t:.3f}",
                                    "-i", str(src), "-frames:v", "1", "-vf", vf, "-q:v", "2", str(p)],
-                                  capture_output=True, text=True)
+                                  capture_output=True, text=True, creationflags=NO_WINDOW)
             if proc.returncode != 0 or not p.exists():
                 log.warning("Image à %.1f s non extraite : %s", t, proc.stderr.strip()[-200:])
                 continue

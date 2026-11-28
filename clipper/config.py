@@ -36,6 +36,7 @@ DEFAULTS: dict = {
         "diarize": True,
         "min_speakers": None,
         "max_speakers": None,
+        "python": None,
     },
     "llm": {
         "selection": {"model": "claude-opus-5-5", "effort": "high", "max_tokens": 32000},
@@ -55,10 +56,14 @@ DEFAULTS: dict = {
         "sentence_max_gap": 1.5,
     },
     "bounds": {"margin": 0.3},
-    "titles": {"description_footer": "Extrait de « {source_title} » (à {timecode}) : {source_url}"},
+    "titles": {
+        "description_footer": "Extrait de « {source_title} » (à {timecode}) : {source_url}",
+        "description_footer_local": "Extrait de « {source_title} » (à {timecode}).",
+    },
     "cut": {
         "width": 1920, "height": 1080, "crf": 18, "preset": "medium", "audio_bitrate": "192k",
         "loudness_lufs": -14, "true_peak": -1.0, "lra": 11, "audio_fade": 0.3,
+        "encoder": "auto", "nvenc_preset": "p5", "nvenc_cq": 19, "hwaccel": True,
     },
     "thumbnail": {
         "n_frames": 10, "font": None, "font_size": 120, "max_lines": 2, "max_width": 0.62,
@@ -80,10 +85,14 @@ def _merge(base: dict, override: dict) -> dict:
     return out
 
 
+LOCAL_NAME = "config.local.yaml"  # réglages faits depuis l'interface, prioritaires sur config.yaml
+
+
 class Config(dict):
     """Dictionnaire de config + dossier racine pour résoudre les chemins relatifs."""
 
     root: Path
+    source: Path
 
     def path(self, key: str) -> Path:
         """Chemin absolu d'une entrée de la section `paths`."""
@@ -100,14 +109,27 @@ class Config(dict):
         return d
 
 
+def save_local(cfg_path: Path, changes: dict) -> None:
+    """Fusionne `changes` dans config.local.yaml (à côté de config.yaml), écriture atomique."""
+    local = Path(cfg_path).with_name(LOCAL_NAME)
+    current = yaml.safe_load(local.read_text(encoding="utf-8")) or {} if local.exists() else {}
+    data = _merge(current, changes)
+    tmp = local.with_suffix(".yaml.part")
+    tmp.write_text("# Réglages enregistrés par l'interface de Clipper (prioritaires sur config.yaml).\n"
+                   + yaml.safe_dump(data, allow_unicode=True, sort_keys=True), encoding="utf-8")
+    tmp.replace(local)
+
+
 def load_config(path: str | os.PathLike | None = None) -> Config:
     """Lit config.yaml (ou $CLIPPER_CONFIG) et le .env voisin."""
     cfg_path = Path(path or os.environ.get("CLIPPER_CONFIG", "config.yaml")).resolve()
-    raw: dict = {}
-    if cfg_path.exists():
-        raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
-    cfg = Config(_merge(DEFAULTS, raw))
+    merged = DEFAULTS
+    for f in (cfg_path, cfg_path.with_name(LOCAL_NAME)):
+        if f.exists():
+            merged = _merge(merged, yaml.safe_load(f.read_text(encoding="utf-8")) or {})
+    cfg = Config(merged)
     cfg.root = cfg_path.parent
+    cfg.source = cfg_path
     load_dotenv(cfg.root / ".env")
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
     return cfg
