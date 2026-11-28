@@ -1,0 +1,9 @@
+# Données locales (vidéos, transcriptions, base SQLite, logs)
+data/
+.env
+client_secret*.json
+token.json
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/

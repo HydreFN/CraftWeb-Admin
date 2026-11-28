@@ -1,0 +1,105 @@
+"""Interface en ligne de commande : clipper add | run | review | publish | status | stats."""
+from __future__ import annotations
+
+import logging
+from typing import List, Optional
+
+import typer
+
+from .config import load_config
+from .db import DB
+from .log import setup_logging
+
+app = typer.Typer(add_completion=False, no_args_is_help=True,
+                  help="Clipper : vidéos YouTube longues → clips de 2 à 5 minutes.")
+log = logging.getLogger("clipper")
+
+_state: dict = {}
+
+
+@app.callback()
+def main(config: str = typer.Option(None, "--config", "-c", help="Chemin de config.yaml"),
+         verbose: bool = typer.Option(False, "--verbose", "-v", help="Journal détaillé")):
+    cfg = load_config(config)
+    setup_logging(cfg.path("log"), verbose)
+    _state["cfg"] = cfg
+    _state["db"] = DB(cfg.path("db"))
+
+
+@app.command()
+def add(urls: List[str] = typer.Argument(..., help="URL de vidéo, de playlist ou de chaîne")):
+    """Ajoute des vidéos à traiter (les doublons sont ignorés)."""
+    from .pipeline import add_url
+
+    for url in urls:
+        try:
+            new, known, short = add_url(_state["cfg"], _state["db"], url)
+        except Exception as exc:
+            log.error("Impossible de lire %s — %s", url, exc)
+            continue
+        typer.echo(f"{url} : {new} nouvelle(s), {known} déjà connue(s), {short} trop courte(s)")
+
+
+@app.command()
+def run(video: Optional[List[int]] = typer.Option(None, "--video", help="Ne traiter que ces id")):
+    """Télécharge, transcrit et sélectionne les clips de toutes les vidéos en attente."""
+    from .pipeline import run_all
+
+    ok, ko = run_all(_state["cfg"], _state["db"], only=video)
+    typer.echo(f"Terminé : {ok} vidéo(s) traitée(s), {ko} en échec.")
+    if ko:
+        typer.echo("Relance `clipper run` pour réessayer ; `clipper status` montre les erreurs.")
+
+
+@app.command()
+def status():
+    """État de chaque vidéo, nombre de candidats et coût estimé."""
+    db: DB = _state["db"]
+    videos = db.list_videos()
+    if not videos:
+        typer.echo("Aucune vidéo. Commence par : clipper add URL")
+        return
+    typer.echo(f"{'id':>3}  {'YouTube':11}  {'étape':11}  {'clips':>5}  {'coût $':>7}  titre")
+    for v in videos:
+        n = len(db.list_clips(v["id"]))
+        title = (v["title"] or "")[:50]
+        typer.echo(f"{v['id']:>3}  {v['youtube_id']:11}  {v['stage']:11}  {n:>5}  "
+                   f"{db.video_cost(v['id']):>7.3f}  {title}")
+        if v["error"]:
+            typer.echo(f"     ⚠ erreur (tentative {v['attempts']}) : {v['error'][:160]}")
+    typer.echo(f"\nCoût cumulé estimé : {db.total_cost():.3f} $")
+
+
+@app.command()
+def review():
+    """(Phase 2) Page locale de revue des clips."""
+    typer.echo("La revue arrive en phase 2.")
+
+
+@app.command()
+def publish():
+    """(Phase 3) Publication programmée sur YouTube."""
+    typer.echo("La publication arrive en phase 3.")
+
+
+@app.command()
+def stats():
+    """(Phase 4) Vues et durée moyenne de visionnage à 2 et 7 jours."""
+    typer.echo("Le suivi arrive en phase 4.")
+
+
+@app.command()
+def candidates(video_id: int = typer.Argument(..., help="id de la vidéo (voir clipper status)")):
+    """Liste les clips candidats d'une vidéo (aperçu texte en attendant la revue web)."""
+    from .transcript import fmt_ts
+
+    db: DB = _state["db"]
+    for c in db.list_clips(video_id):
+        dur = c["end"] - c["start"]
+        typer.echo(f"#{c['id']:<4} {c['score']:>3}/100  {fmt_ts(c['start'])}–{fmt_ts(c['end'])} "
+                   f"({dur / 60:.1f} min)  {c['topic']}")
+        typer.echo(f"       {c['reason']}")
+
+
+if __name__ == "__main__":
+    app()

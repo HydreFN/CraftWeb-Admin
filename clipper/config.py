@@ -1,0 +1,101 @@
+"""Chargement de config.yaml et du .env.
+
+La config est un simple dictionnaire imbriqué. Les valeurs par défaut sont fusionnées
+avec le fichier, si bien qu'une clé absente du YAML ne fait jamais planter le programme.
+"""
+from __future__ import annotations
+
+import copy
+import os
+from pathlib import Path
+
+import yaml
+from dotenv import load_dotenv
+
+DEFAULTS: dict = {
+    "paths": {
+        "data_dir": "data",
+        "db": "data/clipper.db",
+        "log": "data/clipper.log",
+        "prompts_dir": "prompts",
+    },
+    "ingest": {
+        "format": "bestvideo[height<=2160]+bestaudio/best",
+        "merge_output_format": "mkv",
+        "min_source_duration": 600,
+        "cookies_from_browser": None,
+        "cookies_file": None,
+    },
+    "transcription": {
+        "engine": "whisperx",
+        "model": "large-v3",
+        "language": "fr",
+        "device": "auto",
+        "compute_type": "auto",
+        "batch_size": 16,
+        "diarize": True,
+        "min_speakers": None,
+        "max_speakers": None,
+    },
+    "llm": {
+        "selection": {"model": "claude-opus-5-5", "effort": "high", "max_tokens": 32000},
+        "titles": {"model": "claude-opus-5-5", "effort": "medium", "max_tokens": 8000},
+        "fallbacks": True,
+        "pricing": {"claude-opus-5-5": {"input": 4.0, "output": 20.0}},
+    },
+    "selection": {
+        "min_candidates": 5,
+        "max_candidates": 15,
+        "min_duration": 120,
+        "max_duration": 300,
+        "max_overlap": 0.20,
+        "chunk_max_tokens": 60000,
+        "chunk_minutes": 40,
+        "chunk_overlap_minutes": 6,
+        "sentence_max_gap": 1.5,
+    },
+}
+
+
+def _merge(base: dict, override: dict) -> dict:
+    """Fusion récursive : les valeurs de `override` gagnent."""
+    out = copy.deepcopy(base)
+    for key, value in (override or {}).items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+class Config(dict):
+    """Dictionnaire de config + dossier racine pour résoudre les chemins relatifs."""
+
+    root: Path
+
+    def path(self, key: str) -> Path:
+        """Chemin absolu d'une entrée de la section `paths`."""
+        p = Path(self["paths"][key])
+        return p if p.is_absolute() else self.root / p
+
+    @property
+    def data_dir(self) -> Path:
+        return self.path("data_dir")
+
+    def video_dir(self, youtube_id: str) -> Path:
+        d = self.data_dir / "videos" / youtube_id
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+
+def load_config(path: str | os.PathLike | None = None) -> Config:
+    """Lit config.yaml (ou $CLIPPER_CONFIG) et le .env voisin."""
+    cfg_path = Path(path or os.environ.get("CLIPPER_CONFIG", "config.yaml")).resolve()
+    raw: dict = {}
+    if cfg_path.exists():
+        raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+    cfg = Config(_merge(DEFAULTS, raw))
+    cfg.root = cfg_path.parent
+    load_dotenv(cfg.root / ".env")
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    return cfg
