@@ -12,7 +12,30 @@ from pathlib import Path
 from typing import Iterator
 
 # Étapes d'une vidéo, dans l'ordre. Une vidéo avance d'une étape à la fois.
-STAGES = ["added", "downloaded", "transcribed", "selected"]
+# « ready » = clips découpés, titrés et illustrés : prêts pour la revue.
+STAGES = ["added", "downloaded", "transcribed", "selected", "bounded", "titled", "cut", "ready"]
+
+# Statuts d'un clip.
+#   candidate       proposé par Claude, en attente de revue
+#   rejected_bounds écarté automatiquement (durée hors limites), motif dans status_reason
+#   approved        validé en revue
+#   rejected        rejeté en revue
+CLIP_STATUSES = ("candidate", "rejected_bounds", "approved", "rejected")
+
+# Colonnes ajoutées en phase 2 (ajoutées à chaud aux bases de la phase 1).
+CLIP_COLUMNS_V2 = {
+    "orig_start": "REAL",          # bornes proposées par Claude, avant recalage
+    "orig_end": "REAL",
+    "titles": "TEXT",              # JSON : 3 propositions
+    "chosen_title": "TEXT",
+    "description": "TEXT",
+    "tags": "TEXT",                # JSON : 10 tags
+    "thumb_text": "TEXT",
+    "video_path": "TEXT",
+    "thumb_path": "TEXT",
+    "frames": "TEXT",              # JSON : chemins des 10 images candidates
+    "frame_index": "INTEGER",      # image retenue pour la miniature
+}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS videos (
@@ -92,6 +115,7 @@ class DB:
         self.conn.execute("PRAGMA journal_mode = WAL")
         self.conn.executescript(SCHEMA)
         self.conn.commit()
+        self._ensure_columns("clips", CLIP_COLUMNS_V2)
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
@@ -189,6 +213,29 @@ class DB:
         return self.conn.execute(
             "SELECT * FROM clips WHERE video_id = ? ORDER BY start", (video_id,)
         ).fetchall()
+
+    def get_clip(self, clip_id: int) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
+
+    def update_clip(self, clip_id: int, **fields) -> None:
+        if "status" in fields and fields["status"] not in CLIP_STATUSES:
+            raise ValueError(f"statut de clip inconnu : {fields['status']}")
+        fields["updated_at"] = now_iso()
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        with self.tx() as c:
+            c.execute(f"UPDATE clips SET {cols} WHERE id = ?", (*fields.values(), clip_id))
+
+    def active_clips(self, video_id: int) -> list[sqlite3.Row]:
+        """Clips encore en jeu (ni écartés pour la durée, ni rejetés)."""
+        return self.conn.execute(
+            "SELECT * FROM clips WHERE video_id = ? AND status IN ('candidate', 'approved') ORDER BY start",
+            (video_id,),
+        ).fetchall()
+
+    def count_clips(self, video_id: int) -> dict[str, int]:
+        rows = self.conn.execute("SELECT status, COUNT(*) n FROM clips WHERE video_id = ? GROUP BY status",
+                                 (video_id,)).fetchall()
+        return {r["status"]: r["n"] for r in rows}
 
     # ── Coûts ───────────────────────────────────────────────
 

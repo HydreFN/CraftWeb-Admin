@@ -6,14 +6,14 @@ Outil local qui transforme des vidéos YouTube longues (droits détenus) en 5–
 Le dépôt contient aussi `craftweb-admin.html`, sans rapport avec Clipper : ne pas y toucher.
 
 ## Phases
-1. ✅ Ingestion (yt-dlp), transcription (WhisperX), sélection (Claude). — en attente du OK utilisateur sur une vraie vidéo
-2. Bornes, titres, découpe ffmpeg, miniatures, revue web (FastAPI).
+1. ✅ Ingestion (yt-dlp), transcription (WhisperX), sélection (Claude).
+2. ✅ Bornes, titres, découpe ffmpeg, miniatures, revue web (FastAPI). — en attente du OK utilisateur
 3. Publication YouTube + quota.
 4. Suivi (Analytics) + export CSV.
 Après chaque phase : démo sur une vraie vidéo **chez l'utilisateur** (le conteneur cloud est bloqué par YouTube et n'a pas les clés), attendre son OK.
 
 ## Stack
-Python ≥ 3.11 · SQLite (`sqlite3` stdlib, pas d'ORM) · typer (CLI) · yt-dlp (lib) · WhisperX (extra `[whisperx]`) · SDK `anthropic` (`claude-opus-5-5`, streaming, sortie JSON structurée, thinking adaptatif, fallback serveur) · pyyaml · python-dotenv. Phase 2+ : FastAPI/Jinja2, Pillow, opencv-python-headless, google-api-python-client.
+Python ≥ 3.11 · SQLite (`sqlite3` stdlib, pas d'ORM) · typer (CLI) · yt-dlp (lib) · WhisperX (extra `[whisperx]`) · SDK `anthropic` (`claude-opus-5-5`, streaming, sortie JSON structurée, thinking adaptatif, fallback serveur) · pyyaml · python-dotenv · FastAPI + uvicorn + Jinja2 (revue, JS vanilla) · Pillow · opencv-python-headless **< 5** (la 5.x n'embarque plus les cascades de Haar) · ffmpeg/ffprobe système. Phase 3+ : google-api-python-client.
 
 ## Commandes
 ```bash
@@ -24,13 +24,18 @@ clipper add URL | run | status | candidates ID | review | publish | stats
 
 ## Architecture (`clipper/`)
 - `config.py` : `load_config()` fusionne `DEFAULTS` + `config.yaml`, charge `.env`. `cfg.path(key)`, `cfg.video_dir(yid)`.
-- `db.py` : schéma, `STAGES` (added → downloaded → transcribed → selected), helpers. Écritures en transaction.
+- `db.py` : schéma, `STAGES` (added → downloaded → transcribed → selected → bounded → titled → cut → ready), `CLIP_STATUSES` (candidate, rejected_bounds, approved, rejected), colonnes ajoutées à chaud via `_ensure_columns`. Écritures en transaction.
 - `ingest.py` : `expand_url` (vidéo/playlist/chaîne → ids), `download` (jamais deux fois).
 - `transcript.py` : mots `{w,s,e,spk}` → phrases `{i,start,end,spk,text}` → texte `[i] mm:ss S1: …` pour Claude.
 - `transcribe.py` : `Transcriber` (protocole), `WhisperXTranscriber`, `transcribe_cached`.
 - `llm.py` : `call_json` (appel Claude), `parse_json_text`, `render_prompt`, `estimate_usd`.
 - `selection.py` : `make_chunks` (blocs qui se recouvrent), `parse_candidates`, `merge_candidates` (< 20 % de chevauchement), `select_candidates`.
-- `pipeline.py` : `add_url`, étapes `step_*`, `run_all` (une vidéo en échec n'arrête pas les autres).
+- `bounds.py` : `snap_start`/`snap_end` (recalage phrase), `with_margin` (0,3 s, jamais au-delà du milieu du silence), `fix_bounds` (rejet motivé hors 2–5 min), `adjust` (pas manuels, sans recalage).
+- `titles.py` : `generate_titles` (1 appel par vidéo), `parse_titles` (≤ 60 car., 10 tags, 3–4 mots), `build_description` (pied avec lien `&t=`).
+- `cut.py` : `cut_clip` (2 passes loudnorm, `-ss` avant `-i` + réencodage = précis à la frame, scale+pad 1080p, afade).
+- `thumbs.py` : `extract_frames`, `score_frame` (variance du laplacien + Haar), `best_frame`, `render_thumbnail` (Pillow, < 2 Mo).
+- `pipeline.py` : `add_url`, étapes `step_*`, `run_all` (une vidéo en échec n'arrête pas les autres), `apply_adjustment` (revue).
+- `review.py` + `templates/` + `static/` : FastAPI ; API JSON `/api/clip/{id}/(status|meta|adjust|thumbnail)`, médias `/media/{id}/(video|thumb|frame/k)`.
 - `cli.py` : commandes typer.
 
 ## Conventions
@@ -41,5 +46,6 @@ clipper add URL | run | status | candidates ID | review | publish | stats
 - Les prompts vivent dans `prompts/*.md` avec des `{{variables}}` ; aucun prompt en dur dans le code.
 - Dépendances externes injectables (`transcriber=`, `call=`, `expand=`) pour tester sans réseau.
 - Pas de dépendance inutile. Pas d'identifiant de modèle dans les messages de commit.
-- Tests obligatoires sur : bornes, parsing de la sortie Claude, quota, doublons.
+- Fichiers d'un clip dans un dossier par jeu de bornes (`clips/<id>/<start_ms>_<end_ms>/`) : un ajustement ne réécrit jamais un fichier existant.
+- Tests obligatoires sur : bornes, parsing de la sortie Claude, quota, doublons. Les tests médias génèrent des vidéos synthétiques avec ffmpeg (petites tailles, `preset ultrafast`) ; garder la suite sous ~2 min.
 - Branche de travail : `claude/clipper-youtube-clips-eth6cz`.

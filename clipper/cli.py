@@ -59,21 +59,41 @@ def status():
     if not videos:
         typer.echo("Aucune vidéo. Commence par : clipper add URL")
         return
-    typer.echo(f"{'id':>3}  {'YouTube':11}  {'étape':11}  {'clips':>5}  {'coût $':>7}  titre")
+    typer.echo(f"{'id':>3}  {'YouTube':11}  {'étape':11}  {'clips':>10}  {'coût $':>7}  titre")
     for v in videos:
         n = len(db.list_clips(v["id"]))
         title = (v["title"] or "")[:50]
-        typer.echo(f"{v['id']:>3}  {v['youtube_id']:11}  {v['stage']:11}  {n:>5}  "
+        counts = db.count_clips(v["id"])
+        if counts:
+            n = (f"{counts.get('approved', 0)}✓ {counts.get('candidate', 0)}? "
+                 f"{counts.get('rejected', 0) + counts.get('rejected_bounds', 0)}✗")
+        typer.echo(f"{v['id']:>3}  {v['youtube_id']:11}  {v['stage']:11}  {n:>10}  "
                    f"{db.video_cost(v['id']):>7.3f}  {title}")
         if v["error"]:
             typer.echo(f"     ⚠ erreur (tentative {v['attempts']}) : {v['error'][:160]}")
-    typer.echo(f"\nCoût cumulé estimé : {db.total_cost():.3f} $")
+    typer.echo("\nclips : ✓ validés, ? à revoir, ✗ rejetés ou écartés")
+    typer.echo(f"Coût cumulé estimé : {db.total_cost():.3f} $")
 
 
 @app.command()
-def review():
-    """(Phase 2) Page locale de revue des clips."""
-    typer.echo("La revue arrive en phase 2.")
+def review(port: Optional[int] = typer.Option(None, help="Port local (défaut : config.yaml)"),
+           no_browser: bool = typer.Option(False, "--no-browser", help="Ne pas ouvrir le navigateur")):
+    """Ouvre la page locale de revue des clips (Ctrl+C pour arrêter)."""
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from .review import create_app
+
+    cfg = _state["cfg"]
+    host = cfg["review"]["host"]
+    port = port or int(cfg["review"]["port"])
+    url = f"http://{host}:{port}/next"
+    typer.echo(f"Revue sur {url} — Ctrl+C pour arrêter.")
+    if not no_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    uvicorn.run(create_app(cfg), host=host, port=port, log_level="warning")
 
 
 @app.command()

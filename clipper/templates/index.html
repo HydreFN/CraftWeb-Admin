@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Vidéos</h1>
+{% if not rows %}<p class="muted">Aucune vidéo. Lance <code>clipper add URL</code> puis <code>clipper run</code>.</p>{% endif %}
+<table class="list">
+<thead><tr><th>Vidéo</th><th>Étape</th><th>À revoir</th><th>Validés</th><th>Rejetés</th><th>Écartés (durée)</th></tr></thead>
+<tbody>
+{% for r in rows %}
+<tr>
+  <td><a href="/video/{{ r.v.id }}">{{ r.v.title or r.v.youtube_id }}</a>{% if r.v.error %} <span class="err" title="{{ r.v.error }}">⚠ erreur</span>{% endif %}</td>
+  <td>{{ r.v.stage }}</td>
+  <td>{{ r.todo }}</td>
+  <td>{{ r.counts.get('approved', 0) }}</td>
+  <td>{{ r.counts.get('rejected', 0) }}</td>
+  <td>{{ r.counts.get('rejected_bounds', 0) }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endblock %}

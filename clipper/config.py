@@ -54,6 +54,18 @@ DEFAULTS: dict = {
         "chunk_overlap_minutes": 6,
         "sentence_max_gap": 1.5,
     },
+    "bounds": {"margin": 0.3},
+    "titles": {"description_footer": "Extrait de « {source_title} » (à {timecode}) : {source_url}"},
+    "cut": {
+        "width": 1920, "height": 1080, "crf": 18, "preset": "medium", "audio_bitrate": "192k",
+        "loudness_lufs": -14, "true_peak": -1.0, "lra": 11, "audio_fade": 0.3,
+    },
+    "thumbnail": {
+        "n_frames": 10, "font": None, "font_size": 120, "max_lines": 2, "max_width": 0.62,
+        "position": "bottom-left", "margin": 60, "uppercase": True, "color": "#FFFFFF",
+        "stroke_color": "#000000", "stroke_width": 8, "box_color": "#000000", "box_opacity": 0.0,
+    },
+    "review": {"host": "127.0.0.1", "port": 8765},
 }
 
 

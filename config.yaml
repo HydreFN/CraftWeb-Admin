@@ -63,3 +63,42 @@ selection:
   chunk_overlap_minutes: 6    # > durée max d'un clip, pour ne rater aucun passage à cheval
   # Une phrase est coupée à la ponctuation finale, au changement de locuteur ou après ce silence (s).
   sentence_max_gap: 1.5
+
+bounds:
+  margin: 0.3                 # secondes ajoutées avant la 1re phrase et après la dernière
+
+titles:
+  # Ajouté sous la description écrite par Claude. Variables : {source_title}, {source_url}
+  # (lien avec timecode), {timecode} (mm:ss), {channel}.
+  description_footer: |
+    Extrait de « {source_title} » (à {timecode}) : {source_url}
+
+cut:
+  width: 1920
+  height: 1080                # 16:9 ; bandes noires si la source a un autre format
+  crf: 18                     # qualité H.264 (plus bas = meilleur et plus lourd)
+  preset: medium              # ultrafast … veryslow (plus lent = fichier plus petit)
+  audio_bitrate: 192k
+  loudness_lufs: -14          # cible de loudness intégrée (norme YouTube)
+  true_peak: -1.0
+  lra: 11
+  audio_fade: 0.3             # fondu d'entrée et de sortie, en secondes
+
+thumbnail:
+  n_frames: 10                # images candidates extraites par clip
+  font: null                  # chemin d'un .ttf/.otf ; null = police grasse du système
+  font_size: 120              # réduite automatiquement si le texte dépasse max_lines
+  max_lines: 2
+  max_width: 0.62             # part de la largeur occupée au maximum par le texte
+  position: bottom-left       # bottom-left, top-left, bottom-right, top-right, center
+  margin: 60                  # marge aux bords, en pixels
+  uppercase: true
+  color: "#FFFFFF"
+  stroke_color: "#000000"
+  stroke_width: 8
+  box_color: "#000000"        # bandeau derrière le texte
+  box_opacity: 0.0            # 0 = pas de bandeau, 1 = opaque
+
+review:
+  host: 127.0.0.1
+  port: 8765

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ v.title or v.youtube_id }} — Clipper{% endblock %}
+{% block header %}
+<span class="vtitle">{{ v.title or v.youtube_id }}</span>
+<span id="progress" class="muted"></span>
+<button class="ghost" id="help-btn" title="Raccourcis (?)">?</button>
+{% endblock %}
+{% block body %}
+<div id="help" class="help" hidden>
+  <b>Raccourcis</b>
+  <dl>
+    <dt>J / K</dt><dd>clip suivant / précédent</dd>
+    <dt>V</dt><dd>valider</dd>
+    <dt>X</dt><dd>rejeter</dd>
+    <dt>U</dt><dd>remettre en attente</dd>
+    <dt>Espace</dt><dd>lecture / pause</dd>
+    <dt>D / F</dt><dd>début −1 s / +1 s</dd>
+    <dt>G / H</dt><dd>fin −1 s / +1 s</dd>
+    <dt>Entrée</dt><dd>appliquer l'ajustement (redécoupe)</dd>
+    <dt>Échap</dt><dd>annuler l'ajustement</dd>
+    <dt>1 / 2 / 3</dt><dd>choisir le titre</dd>
+  </dl>
+</div>
+
+{% if not clips %}<p class="muted">Aucun clip à revoir pour cette vidéo (étape : {{ v.stage }}).</p>{% endif %}
+<div id="clips"></div>
+
+{% if rejected %}
+<details class="rejected">
+  <summary>{{ rejected|length }} candidat(s) écarté(s) automatiquement</summary>
+  <ul>
+  {% for c in rejected %}
+    <li><b>{{ c.score }}/100</b> {{ describe(c.start, c.end) }} — {{ c.topic }} <span class="muted">({{ c.status_reason }})</span></li>
+  {% endfor %}
+  </ul>
+</details>
+{% endif %}
+<div id="toast" class="toast" hidden></div>
+{% endblock %}
+{% block scripts %}
+<script>window.CLIPS = {{ clips_json|safe }}; window.SOURCE_URL = "https://www.youtube.com/watch?v={{ v.youtube_id }}";</script>
+<script src="/static/review.js"></script>
+{% endblock %}
