@@ -87,8 +87,13 @@ function Test-Network {
       Invoke-WebRequest -Uri $s.Url -Method Head -UseBasicParsing -TimeoutSec 30 | Out-Null
       Say "Connexion OK : $($s.Name)"
     } catch {
-      $ok = $false
-      Say "Connexion IMPOSSIBLE : $($s.Name) — $($_.Exception.Message)"
+      # Une réponse HTTP (404, 403…) prouve que le serveur est joignable ; seul un échec réseau compte.
+      if ($_.Exception.Response) {
+        Say "Connexion OK : $($s.Name)"
+      } else {
+        $ok = $false
+        Say "Connexion IMPOSSIBLE : $($s.Name) — $($_.Exception.Message)"
+      }
     }
   }
   if (-not $ok) {
