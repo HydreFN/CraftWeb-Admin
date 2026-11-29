@@ -31,6 +31,7 @@ python -m clipper.gui --selftest   # autotest sans fenêtre (utilisé par la CI 
 - Pour publier une nouvelle version : augmenter `version` dans `pyproject.toml`.
 - Installé : `{app}\runtime` (Python de l'appli, `pythonw -m clipper.gui`), `{app}\whisperx-env` (torch CUDA via `uv pip --torch-backend auto`), `{app}\bin` ajouté au PATH par `system.prepare_environment()`. Réglages utilisateur dans `%APPDATA%\Clipper` (`config.yaml` + `config.local.yaml` écrit par l'interface + `.env`).
 - `packaging/install-deps.ps1` : PowerShell 5.1, encodé UTF-8 avec BOM ; repasser `ErrorActionPreference` à `Continue` autour des exécutables natifs (stderr).
+- Empaquetage : `[tool.setuptools.packages.find] include = ["clipper*"]` (une liste fixe oubliait `clipper.radar`). L'autotest CI tourne avec `python -I` depuis le dossier d'installation pour tester le paquet installé, pas les sources ; l'étape « fenêtre » échoue si `crash.log`/`fault.log` existent (une boîte d'erreur garde le processus en vie). `tests/test_packaging.py` vérifie les sous-paquets.
 - Fenêtre pywebview sous Windows : l'icône doit être un `.ico` (`clipper/static/icon.ico`), un PNG fait planter .NET sans trace Python. `faulthandler` écrit dans `%APPDATA%\Clipper\fault.log`.
 - Impossible à tester ici : CUDA réel, NVENC réel. La CI vérifie WebView2 (capture de la fenêtre dans l'artefact). La CI couvre l'installation, l'autotest et WhisperX CPU.
 

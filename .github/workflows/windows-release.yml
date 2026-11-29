@@ -92,7 +92,9 @@ jobs:
       - name: Autotest de l'application installée
         run: |
           $app = "$env:LOCALAPPDATA\Programs\Clipper"
-          & "$app\runtime\Scripts\python.exe" -m clipper.gui --selftest
+          # -I + dossier d'installation : on teste le paquet INSTALLÉ, jamais les sources du dépôt.
+          Set-Location $app
+          & "$app\runtime\Scripts\python.exe" -I -m clipper.gui --selftest
           if ($LASTEXITCODE -ne 0) { throw "autotest en échec" }
 
       - name: Installation de WhisperX (version processeur sur le runner, sans GPU)
@@ -122,9 +124,13 @@ jobs:
           Write-Host "--- clipper.log"; Get-Content "$env:APPDATA\Clipper\clipper.log" -Tail 40 -ErrorAction SilentlyContinue
           $wv = Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue
           Write-Host "WebView2 : $($wv.pv)"
-          $title = (Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle
-          Write-Host "Titre de la fenêtre : '$title'"
+          $windows = Get-Process | Where-Object { $_.MainWindowTitle -eq "Clipper" } | Select-Object Id, ProcessName
+          Write-Host "Fenêtres « Clipper » : $($windows | Out-String)"
           if (-not $alive) { throw "l'application s'est arrêtée au démarrage" }
+          # Une boîte « Clipper n'a pas pu démarrer » garde le processus en vie : le rapport de plantage fait foi.
+          if (Test-Path "$env:APPDATA\Clipper\crash.log") { throw "plantage au démarrage (crash.log)" }
+          if ((Get-Item "$env:APPDATA\Clipper\fault.log" -ErrorAction SilentlyContinue).Length -gt 0) { throw "plantage natif (fault.log)" }
+          if (-not (Select-String -Path "$env:APPDATA\Clipper\clipper.log" -Pattern "Ouverture de la fenêtre" -Quiet)) { throw "la fenêtre n'a pas été ouverte" }
           Stop-Process -Id $p.Id -Force
 
       - uses: actions/upload-artifact@v4

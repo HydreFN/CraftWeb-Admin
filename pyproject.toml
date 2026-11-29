@@ -35,8 +35,9 @@ clipper = "clipper.cli:app"
 [project.gui-scripts]
 clipper-gui = "clipper.gui:main"
 
-[tool.setuptools]
-packages = ["clipper"]
+[tool.setuptools.packages.find]
+# Tous les sous-paquets (clipper.radar, clipper.radar.providers…) : une liste fixe les oubliait.
+include = ["clipper*"]
 
 [tool.setuptools.package-data]
 clipper = ["templates/*.html", "static/*", "whisper_worker.py"]
