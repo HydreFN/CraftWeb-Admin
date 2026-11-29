@@ -34,7 +34,9 @@ def draw(size: int) -> Image.Image:
 def main(ico_out: Path) -> None:
     draw(256).save(ROOT / "clipper" / "static" / "icon.png")
     big = draw(256)
-    big.save(ico_out, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+    big.save(ico_out, sizes=sizes)
+    big.save(ROOT / "clipper" / "static" / "icon.ico", sizes=sizes)  # icône de la fenêtre (WinForms)
     print("icônes écrites :", ROOT / "clipper" / "static" / "icon.png", ico_out)
 
 

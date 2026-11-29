@@ -98,7 +98,8 @@ def open_window(url: str) -> bool:
     window = webview.create_window("Clipper", url, js_api=NativeApi(), width=1440, height=920,
                                    min_size=(1100, 680), text_select=True, background_color="#14151C")
     window.events.loaded += lambda *a: shown.set()
-    icon = Path(__file__).with_name("static") / "icon.png"
+    # WinForms (Windows) n'accepte qu'un .ico : un PNG fait planter .NET avant même l'affichage.
+    icon = Path(__file__).with_name("static") / ("icon.ico" if sys.platform == "win32" else "icon.png")
     log.info("Ouverture de la fenêtre (pywebview %s)…", getattr(webview, "__version__", "?"))
     webview.start(private_mode=False, storage_path=str(system.user_config_dir() / "webview"), icon=str(icon))
     log.info("Fenêtre fermée.")
