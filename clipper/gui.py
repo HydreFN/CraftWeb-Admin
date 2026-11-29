@@ -83,6 +83,28 @@ def boot():
     return cfg
 
 
+def open_window(url: str) -> bool:
+    """Affiche la fenêtre native. Renvoie False si elle n'a jamais pu s'afficher."""
+    import webview
+
+    # Les messages de pywebview (WebView2 absent, erreur .NET…) vont dans le journal de Clipper.
+    wlog = logging.getLogger("pywebview")
+    wlog.setLevel(logging.INFO)
+    for h in logging.getLogger().handlers:
+        if h not in wlog.handlers:
+            wlog.addHandler(h)
+
+    shown = threading.Event()
+    window = webview.create_window("Clipper", url, js_api=NativeApi(), width=1440, height=920,
+                                   min_size=(1100, 680), text_select=True, background_color="#14151C")
+    window.events.loaded += lambda *a: shown.set()
+    icon = Path(__file__).with_name("static") / "icon.png"
+    log.info("Ouverture de la fenêtre (pywebview %s)…", getattr(webview, "__version__", "?"))
+    webview.start(private_mode=False, storage_path=str(system.user_config_dir() / "webview"), icon=str(icon))
+    log.info("Fenêtre fermée.")
+    return shown.is_set()
+
+
 def run_window() -> int:
     from .webapp import create_app
 
@@ -93,15 +115,12 @@ def run_window() -> int:
     url = f"http://127.0.0.1:{port}/"
     log.info("Clipper démarré (%s)", url)
     try:
-        import webview
-
-        icon = Path(__file__).with_name("static") / "icon.png"
-        webview.create_window("Clipper", url, js_api=NativeApi(), width=1440, height=920, min_size=(1100, 680),
-                              text_select=True, background_color="#14151C")
-        webview.start(private_mode=False, storage_path=str(system.user_config_dir() / "webview"),
-                      icon=str(icon))
+        ok = open_window(url)
+        if not ok:
+            raise RuntimeError("la fenêtre ne s'est jamais affichée (WebView2 indisponible ?)")
     except Exception as exc:  # pas de WebView2 : on se rabat sur le navigateur par défaut
         log.warning("Fenêtre native indisponible (%s) : ouverture dans le navigateur", exc)
+        log.debug("Détail", exc_info=True)
         import webbrowser
 
         webbrowser.open(url)
@@ -157,6 +176,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="clipper-gui")
     parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args(argv)
+    # Plantage natif (DLL, .NET, CUDA) : la pile Python est écrite dans un fichier, pythonw n'ayant pas de console.
+    import faulthandler
+
+    crash_dir = system.user_config_dir()
+    crash_dir.mkdir(parents=True, exist_ok=True)
+    fault_file = open(crash_dir / "fault.log", "w", encoding="utf-8")  # noqa: SIM115 (ouvert toute la vie du processus)
+    faulthandler.enable(fault_file)
     try:
         return selftest() if args.selftest else run_window()
     except Exception:

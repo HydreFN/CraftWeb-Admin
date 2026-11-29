@@ -102,20 +102,29 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "installation de WhisperX en échec" }
           & "$app\whisperx-env\Scripts\python.exe" "$app\runtime\Lib\site-packages\clipper\whisper_worker.py" --check
 
-      - name: Fenêtre réelle (démarrage de pythonw + capture)
+      - name: Fenêtre réelle (démarrage + capture d'écran)
         run: |
           $app = "$env:LOCALAPPDATA\Programs\Clipper"
-          $p = Start-Process "$app\runtime\Scripts\pythonw.exe" -ArgumentList "-m", "clipper.gui" -WorkingDirectory $app -PassThru
-          Start-Sleep -Seconds 25
+          # python.exe (et non pythonw) pour récupérer la sortie en cas de problème.
+          $p = Start-Process "$app\runtime\Scripts\python.exe" -ArgumentList "-m", "clipper.gui" -WorkingDirectory $app -PassThru `
+                 -RedirectStandardOutput build\gui-stdout.txt -RedirectStandardError build\gui-stderr.txt
+          Start-Sleep -Seconds 30
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("$PWD\build\capture-fenetre.png")
           $alive = -not $p.HasExited
-          Get-Content "$env:APPDATA\Clipper\crash.log" -ErrorAction SilentlyContinue
-          Get-Content "$env:APPDATA\Clipper\clipper.log" -Tail 30 -ErrorAction SilentlyContinue
-          if (-not $alive) { throw "la fenêtre s'est fermée au démarrage" }
+          Write-Host "--- stdout"; Get-Content build\gui-stdout.txt -ErrorAction SilentlyContinue
+          Write-Host "--- stderr"; Get-Content build\gui-stderr.txt -ErrorAction SilentlyContinue
+          Write-Host "--- fault.log"; Get-Content "$env:APPDATA\Clipper\fault.log" -ErrorAction SilentlyContinue
+          Write-Host "--- crash.log"; Get-Content "$env:APPDATA\Clipper\crash.log" -ErrorAction SilentlyContinue
+          Write-Host "--- clipper.log"; Get-Content "$env:APPDATA\Clipper\clipper.log" -Tail 40 -ErrorAction SilentlyContinue
+          $wv = Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue
+          Write-Host "WebView2 : $($wv.pv)"
+          $title = (Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle
+          Write-Host "Titre de la fenêtre : '$title'"
+          if (-not $alive) { throw "l'application s'est arrêtée au démarrage" }
           Stop-Process -Id $p.Id -Force
 
       - uses: actions/upload-artifact@v4
@@ -126,6 +135,7 @@ jobs:
             build/Clipper-Setup-*.exe
             build/setup.log
             build/capture-fenetre.png
+            build/gui-*.txt
 
       - name: Publication dans les Releases
         run: |
