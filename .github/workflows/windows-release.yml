@@ -81,7 +81,7 @@ jobs:
           Get-Content "$env:LOCALAPPDATA\Clipper\install.log" -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "Setup.exe a renvoyé $($p.ExitCode)" }
           $app = "$env:LOCALAPPDATA\Programs\Clipper"
-          foreach ($f in "runtime\Scripts\pythonw.exe", "bin\ffmpeg.exe", "bin\ffprobe.exe", "bin\deno.exe", "scripts\install-deps.ps1", "defaults\config.yaml") {
+          foreach ($f in "runtime\Scripts\pythonw.exe", "python-runtime\python.exe", "bin\ffmpeg.exe", "bin\ffprobe.exe", "bin\deno.exe", "scripts\install-deps.ps1", "defaults\config.yaml") {
             if (-not (Test-Path "$app\$f")) { throw "fichier manquant après installation : $f" }
           }
           $desktop = [Environment]::GetFolderPath("Desktop")

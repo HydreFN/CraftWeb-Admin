@@ -35,5 +35,25 @@ $d = Fetch $asset.url $asset.name
 $binDir = Get-ChildItem $d -Recurse -Directory -Filter "bin" | Select-Object -First 1
 Get-ChildItem $binDir.FullName -File | Where-Object { $_.Name -ne "ffplay.exe" } | Copy-Item -Destination $Out
 
+# Python 3.12 (build officielle « python-build-standalone », celle qu'utilise uv), embarqué dans Setup.exe :
+# l'installation n'a plus à le télécharger, et uv ne crée plus de jonction de dossier (refusée par certains
+# Windows 11 : « point de montage non approuvé », erreur 448).
+$pyOut = Join-Path (Split-Path $Out -Parent) "python-runtime"
+$pyAssets = (gh release view --repo astral-sh/python-build-standalone --json assets | ConvertFrom-Json).assets
+$py = $pyAssets | Where-Object { $_.name -match '^cpython-3\.12\.\d+\+\d+-x86_64-pc-windows-msvc-install_only_stripped\.tar\.gz$' } |
+  Sort-Object name | Select-Object -Last 1
+if (-not $py) { throw "Python 3.12 (python-build-standalone) introuvable" }
+$tgz = Join-Path $tmp $py.name
+Write-Host "Téléchargement $($py.url)"
+Invoke-WebRequest -Uri $py.url -OutFile $tgz -UseBasicParsing
+$pyTmp = Join-Path $tmp "pyextract"
+New-Item -ItemType Directory -Force -Path $pyTmp | Out-Null
+tar -xzf $tgz -C $pyTmp
+if ($LASTEXITCODE -ne 0) { throw "extraction de Python en échec" }
+if (Test-Path $pyOut) { Remove-Item -Recurse -Force $pyOut }
+Move-Item (Join-Path $pyTmp "python") $pyOut
+& (Join-Path $pyOut "python.exe") -c "import sys, ssl, sqlite3; print('Python embarqué :', sys.version)"
+if ($LASTEXITCODE -ne 0) { throw "Python embarqué inutilisable" }
+
 Get-ChildItem $Out | Format-Table Name, Length
 & (Join-Path $Out "ffmpeg.exe") -hide_banner -encoders | Select-String "nvenc"

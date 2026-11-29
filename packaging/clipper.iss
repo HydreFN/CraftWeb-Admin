@@ -1,7 +1,8 @@
 ﻿; Clipper — installateur Windows (Inno Setup 6).
 ; Compilé par .github/workflows/windows-release.yml :
 ;   ISCC /DAppVersion=x.y.z packaging\clipper.iss
-; Le dossier build\payload contient : bin\ (uv, ffmpeg, ffprobe, deno), wheels\, defaults\, scripts\, clipper.ico
+; Le dossier build\payload contient : bin\ (uv, ffmpeg, ffprobe, deno), python-runtime\ (Python 3.12),
+; wheels\, defaults\, scripts\, clipper.ico
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -64,6 +65,7 @@ Filename: "{app}\runtime\Scripts\pythonw.exe"; Parameters: "-m clipper.gui"; Wor
 Type: filesandordirs; Name: "{app}\runtime"
 Type: filesandordirs; Name: "{app}\whisperx-env"
 Type: filesandordirs; Name: "{app}\python"
+Type: filesandordirs; Name: "{app}\python-runtime"
 
 [Code]
 function QuietFlag(Param: String): String;

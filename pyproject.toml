@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clipper"
-version = "0.4.1"
+version = "0.4.2"
 description = "Transforme des vidéos YouTube longues en clips de 2 à 5 minutes et les publie."
 requires-python = ">=3.11"
 dependencies = [

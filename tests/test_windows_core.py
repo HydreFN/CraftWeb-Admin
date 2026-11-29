@@ -110,5 +110,8 @@ def test_script_installation_reseau():
     ps = (Path(__file__).resolve().parent.parent / "packaging" / "install-deps.ps1").read_bytes()
     assert ps.startswith(b"\xef\xbb\xbf")  # BOM UTF-8 : obligatoire pour PowerShell 5.1
     text = ps.decode("utf-8-sig")
-    for needle in ("UV_NATIVE_TLS", "UV_HTTP_TIMEOUT", "Use-SystemProxy", "Test-Network", "nouvel essai"):
+    for needle in ("UV_SYSTEM_CERTS", "UV_HTTP_TIMEOUT", "Use-SystemProxy", "Test-Network", "nouvel essai",
+                   "python-runtime", "UV_PYTHON_DOWNLOADS", "New-Env"):
         assert needle in text
+    # Plus jamais « uv python install » : il crée une jonction refusée par certains Windows 11 (erreur 448).
+    assert '"python", "install"' not in text and "UV_NATIVE_TLS" not in text

@@ -19,7 +19,6 @@ $ErrorActionPreference = "Stop"
 $OutputEncoding = [Text.Encoding]::UTF8
 try { $Host.UI.RawUI.WindowTitle = "Clipper — installation des composants" } catch {}
 
-$PythonVersion = "3.12"
 $Bin = Join-Path $AppDir "bin"
 $Uv = Join-Path $Bin "uv.exe"
 $Runtime = Join-Path $AppDir "runtime"
@@ -28,14 +27,15 @@ $LogDir = Join-Path $env:LOCALAPPDATA "Clipper"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $Log = Join-Path $LogDir "install.log"
 
-# Tout reste dans le dossier de l'application (Python compris) ; le cache uv dans le profil.
-$env:UV_PYTHON_INSTALL_DIR = Join-Path $AppDir "python"
+# Python 3.12 est livré dans Setup.exe (python-runtime) : uv ne télécharge ni n'installe aucun Python,
+# donc aucune jonction de dossier (certains Windows 11 les refusent : erreur 448). Cache uv dans le profil.
+$Python = Join-Path $AppDir "python-runtime\python.exe"
 $env:UV_CACHE_DIR = Join-Path $LogDir "uv-cache"
-$env:UV_PYTHON_PREFERENCE = "only-managed"
+$env:UV_PYTHON_DOWNLOADS = "never"
 $env:UV_LINK_MODE = "copy"
 # Réseau : certificats du magasin Windows (indispensable si un antivirus ou un proxy d'entreprise inspecte
 # le HTTPS : Kaspersky, Avast, ESET, Bitdefender…), délais longs pour PyTorch CUDA (≈ 2,5 Go), tentatives.
-$env:UV_NATIVE_TLS = "1"
+$env:UV_SYSTEM_CERTS = "1"
 $env:UV_HTTP_TIMEOUT = "900"
 $env:UV_HTTP_RETRIES = "8"
 $env:UV_CONCURRENT_DOWNLOADS = "4"
@@ -78,7 +78,7 @@ function Test-Network {
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   $sites = @(
     @{ Name = "PyPI (bibliothèques Python)"; Url = "https://pypi.org/simple/pip/" },
-    @{ Name = "GitHub (interpréteur Python)"; Url = "https://github.com/astral-sh/python-build-standalone/releases" }
+    @{ Name = "PyPI (téléchargements)"; Url = "https://files.pythonhosted.org/" }
   )
   if ($WhisperX) { $sites += @{ Name = "PyTorch (CUDA)"; Url = "https://download.pytorch.org/whl/" } }
   $ok = $true
@@ -93,7 +93,7 @@ function Test-Network {
   }
   if (-not $ok) {
     Say "Pistes : vérifier la connexion Internet ; désactiver temporairement l'analyse HTTPS de l'antivirus ou le VPN ;"
-    Say "autoriser pypi.org, files.pythonhosted.org, github.com et download.pytorch.org dans le pare-feu."
+    Say "autoriser pypi.org, files.pythonhosted.org et download.pytorch.org dans le pare-feu."
   }
 }
 
@@ -113,11 +113,28 @@ function Run($what, [string[]]$arguments, [int]$attempts = 3) {
   Fail "$what (code $code) — souvent un problème réseau : voir les pistes ci-dessus et relancer « Réparer Clipper »"
 }
 
+function New-Env($dir, $label) {
+  # Un environnement créé par une version précédente (autre Python) ou à moitié créé est refait à neuf.
+  $cfg = Join-Path $dir "pyvenv.cfg"
+  $expected = Split-Path $Python -Parent
+  if (Test-Path $dir) {
+    $home_ = ""
+    if (Test-Path $cfg) {
+      $m = Select-String -Path $cfg -Pattern '^home\s*=\s*(.+)$' | Select-Object -First 1
+      if ($m) { $home_ = $m.Matches[0].Groups[1].Value.Trim().TrimEnd("\") }
+    }
+    if ($home_ -ne $expected -or -not (Test-Path (Join-Path $dir "Scripts\python.exe"))) {
+      Say "$label : environnement existant incomplet ou d'une ancienne version, recréation."
+      Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+    }
+  }
+  Run "Création de l'environnement $label…" @("venv", $dir, "--python", $Python, "--allow-existing")
+}
+
 function Install-Base {
   $wheel = Get-ChildItem -Path (Join-Path $AppDir "wheels") -Filter "clipper-*.whl" | Sort-Object Name | Select-Object -Last 1
   if (-not $wheel) { Fail "paquet de l'application introuvable dans $AppDir\wheels" }
-  Run "Installation de Python $PythonVersion…" @("python", "install", $PythonVersion)
-  Run "Création de l'environnement de l'application…" @("venv", $Runtime, "--python", $PythonVersion, "--allow-existing")
+  New-Env $Runtime "de l'application"
   $py = Join-Path $Runtime "Scripts\python.exe"
   $spec = "clipper[gui] @ " + ([System.Uri]$wheel.FullName).AbsoluteUri
   Run "Installation de Clipper et de ses bibliothèques…" @("pip", "install", "--python", $py, "--reinstall-package", "clipper", $spec)
@@ -137,7 +154,7 @@ function Install-WhisperX {
   $ErrorActionPreference = "Stop"
   if ($gpu) { Say "Carte NVIDIA détectée : $gpu — installation de la version CUDA." }
   else { Say "Aucune carte NVIDIA détectée : installation de la version processeur (plus lente)." }
-  Run "Création de l'environnement WhisperX…" @("venv", $WxEnv, "--python", $PythonVersion, "--allow-existing")
+  New-Env $WxEnv "WhisperX"
   $py = Join-Path $WxEnv "Scripts\python.exe"
   # --torch-backend auto : uv choisit la build PyTorch adaptée au pilote NVIDIA (CUDA 12.x) ou au processeur.
   Run "Téléchargement de WhisperX et PyTorch…" @("pip", "install", "--python", $py, "--torch-backend", "auto", "whisperx>=3.8,<3.9")
@@ -151,6 +168,7 @@ function Install-WhisperX {
 
 Say "──── Clipper : $(if ($WhisperX) { 'WhisperX' } elseif ($Repair) { 'réparation' } else { 'installation' }) dans $AppDir"
 if (-not (Test-Path $Uv)) { Fail "uv.exe introuvable dans $Bin" }
+if (-not (Test-Path $Python)) { Fail "Python embarqué introuvable ($Python) : réinstalle Clipper avec le dernier Setup.exe" }
 Use-SystemProxy
 Test-Network
 
