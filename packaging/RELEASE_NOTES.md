@@ -8,6 +8,15 @@ Télécharge **Clipper-Setup-x.y.z.exe** ci-dessous, lance-le, puis ouvre **Clip
 3. Ouvre Clipper, va dans **Réglages** et colle ta clé API Anthropic (et ton jeton Hugging Face pour distinguer les locuteurs). Le bouton **Tester** vérifie chaque clé.
 4. L'écran **Composants** doit montrer ta carte NVIDIA, CUDA actif et NVENC disponible.
 
+### Nouveau : Trend Radar
+Onglet **Trend Radar** : tendances réelles (YouTube, Twitch, Kick, Google Trends), Top 20 des vidéos à clipper avec **Viral Score /100** et **indice de confiance**, analyse IA, vérification des droits, génération de **Shorts 9:16** recadrés sur le visage avec sous-titres incrustés, **Auto Radar** avec notifications Windows.
+
+Clés gratuites à saisir dans **Réglages → Clés API** :
+- `YOUTUBE_API_KEY` : console.cloud.google.com → activer « YouTube Data API v3 » → Identifiants → Clé API ;
+- `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET` : dev.twitch.tv/console/apps ;
+- `KICK_CLIENT_ID` + `KICK_CLIENT_SECRET` : kick.com → paramètres → Développeur ;
+- Google Trends : aucune clé. TikTok et Instagram Reels : pas d'API publique exploitable, donc non disponibles (aucune donnée simulée).
+
 ### Utilisation
 - **Vidéos** : colle une adresse YouTube (vidéo, playlist ou chaîne) ou clique **Importer un fichier vidéo…**. Le traitement (téléchargement, transcription, choix des clips, titres, découpe, miniatures) se lance et sa progression s'affiche.
 - **Revue** : valide, rejette ou ajuste chaque clip ; raccourcis clavier (touche **?**).

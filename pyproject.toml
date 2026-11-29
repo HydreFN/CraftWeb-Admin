@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clipper"
-version = "0.3.0"
+version = "0.4.0"
 description = "Transforme des vidéos YouTube longues en clips de 2 à 5 minutes et les publie."
 requires-python = ">=3.11"
 dependencies = [
@@ -18,6 +18,8 @@ dependencies = [
   "jinja2>=3.1",
   "pillow>=10.1",
   "opencv-python-headless>=4.9,<5",  # la 5.x ne fournit plus les cascades de visages
+  "httpx>=0.27",                      # Trend Radar (déjà requis par anthropic)
+  "tzdata; sys_platform == 'win32'",  # fuseaux horaires (quota YouTube à l'heure du Pacifique)
 ]
 
 [project.optional-dependencies]

@@ -139,13 +139,19 @@ def coerce(key: str, value):
 # ── État partagé ───────────────────────────────────────────
 
 class AppState:
-    def __init__(self, cfg: Config, desktop: bool = False):
+    def __init__(self, cfg: Config, desktop: bool = False, radar_transport=None, radar_keys=None,
+                 radar_call=None, auto_radar: bool = True):
+        from .radar.runner import RadarRunner
+
         self.cfg = cfg
         self.desktop = desktop
         self.lock = threading.Lock()
         self.logs = LogBuffer()
         logging.getLogger().addHandler(self.logs)
         self.jobs = JobManager(lambda: self.cfg, after_install=self.after_install)
+        self.radar = RadarRunner(lambda: self.cfg, transport=radar_transport, keys=radar_keys,
+                                 installed=system.app_home() is not None, start_scheduler=auto_radar)
+        self.radar_call = radar_call  # injectable (tests) ; None = vrai appel à Claude
         self._components: dict | None = None
 
     def reload(self) -> None:
@@ -189,8 +195,10 @@ class OpenIn(BaseModel):
     what: str
 
 
-def create_app(cfg: Config, desktop: bool = False) -> FastAPI:
-    state = AppState(cfg, desktop)
+def create_app(cfg: Config, desktop: bool = False, **radar_deps) -> FastAPI:
+    from .radar import web as radar_web
+
+    state = AppState(cfg, desktop, **radar_deps)
     app = FastAPI(title="Clipper", docs_url=None, redoc_url=None)
     app.state.clipper = state
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -203,6 +211,7 @@ def create_app(cfg: Config, desktop: bool = False) -> FastAPI:
         return DB(state.cfg.path("db"))
 
     review.register(app, lambda: state.cfg, render)
+    radar_web.register(app, state, render)
 
     # ── Pages ───────────────────────────────────────────────
 
@@ -234,6 +243,8 @@ def create_app(cfg: Config, desktop: bool = False) -> FastAPI:
                 "todo": counts.get("candidate", 0), "approved": counts.get("approved", 0),
                 "rejected": counts.get("rejected", 0) + counts.get("rejected_bounds", 0),
                 "done": v["stage"] == STAGES[-1],
+                "shorts": d.conn.execute("SELECT COUNT(*) FROM radar_moments WHERE video_id = ? AND export_path IS NOT NULL",
+                                         (v["id"],)).fetchone()[0],
             })
         env_values = system.read_env(state.env_path)
         return {
@@ -350,6 +361,8 @@ def create_app(cfg: Config, desktop: bool = False) -> FastAPI:
             ok, msg = system.test_anthropic_key(value)
         elif body.key == "HF_TOKEN":
             ok, msg = system.test_hf_token(value)
+        elif body.key in system.KEYS:
+            ok, msg = system.test_radar_key(body.key, value, system.read_env(state.env_path))
         else:
             raise HTTPException(400, "clé inconnue")
         return {"ok": ok, "message": msg}

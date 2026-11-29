@@ -49,7 +49,7 @@ Name: "whisperx"; Description: "Installer WhisperX + CUDA maintenant (environ 3 
 Source: "..\build\payload\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
-Name: "{group}\Clipper"; Filename: "{app}\runtime\Scripts\pythonw.exe"; Parameters: "-m clipper.gui"; WorkingDir: "{app}"; IconFilename: "{app}\clipper.ico"; Comment: "Créer des clips à partir de vidéos longues"
+Name: "{group}\Clipper"; Filename: "{app}\runtime\Scripts\pythonw.exe"; Parameters: "-m clipper.gui"; WorkingDir: "{app}"; IconFilename: "{app}\clipper.ico"; Comment: "Créer des clips à partir de vidéos longues"; AppUserModelID: "Clipper.Desktop"
 Name: "{autodesktop}\Clipper"; Filename: "{app}\runtime\Scripts\pythonw.exe"; Parameters: "-m clipper.gui"; WorkingDir: "{app}"; IconFilename: "{app}\clipper.ico"; Comment: "Créer des clips à partir de vidéos longues"; Tasks: desktopicon
 Name: "{group}\Réparer Clipper"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\install-deps.ps1"" -AppDir ""{app}"" -Repair"; WorkingDir: "{app}"; IconFilename: "{app}\clipper.ico"
 Name: "{group}\Désinstaller Clipper"; Filename: "{uninstallexe}"

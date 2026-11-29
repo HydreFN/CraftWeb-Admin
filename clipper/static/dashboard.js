@@ -30,12 +30,13 @@ function videoCard(v) {
   else if (queued) actions = `<button disabled>En attente…</button>`;
   else if (!v.done) actions = `<button class="primary" data-act="process">${v.error ? "Réessayer" : (v.stage_index > 0 ? "Reprendre" : "Traiter")}</button>`;
   if (v.stage_index >= 4) actions += `<a href="/video/${v.id}"><button class="${v.done && v.todo ? "primary" : "secondary"}">Revoir les clips${v.todo ? ` (${v.todo})` : ""}</button></a>`;
+  if (v.shorts) actions += `<button class="secondary" data-act="shorts" title="Ouvrir le dossier des Shorts verticaux">Shorts 9:16 (${v.shorts})</button>`;
   if (!running) actions += `<button class="ghost" data-act="delete" title="Retirer de la liste">✕</button>`;
   const counts = v.stage_index >= 4
     ? `<span class="counts"><b>${v.approved}</b> validés · <b>${v.todo}</b> à revoir · ${v.rejected} écartés</span> · ` : "";
   return `
   <div class="card video" data-id="${v.id}">
-    <div class="title"><span class="tag">${v.kind === "local" ? "Fichier" : "YouTube"}</span><span title="${C.esc(v.url)}">${C.esc(v.title)}</span></div>
+    <div class="title"><span class="tag">${v.kind === "local" ? "Fichier" : v.kind === "remote" ? "Twitch" : "YouTube"}</span><span title="${C.esc(v.url)}">${C.esc(v.title)}</span></div>
     <div class="actions">${actions}</div>
     <div class="meta">${counts}${C.duration(v.duration)}${v.cost ? ` · coût IA ${v.cost.toFixed(2)} $` : ""}</div>
     <div class="steps">${steps}</div>
@@ -131,6 +132,7 @@ document.getElementById("videos").addEventListener("click", async (e) => {
   const id = Number(btn.closest(".video").dataset.id);
   try {
     if (btn.dataset.act === "process") await C.post(`/api/videos/${id}/process`);
+    if (btn.dataset.act === "shorts") return C.post(`/api/radar/videos/${id}/open-exports`);
     if (btn.dataset.act === "cancel") await C.post("/api/cancel");
     if (btn.dataset.act === "delete") {
       if (!confirm("Retirer cette vidéo de la liste ? Les fichiers déjà produits restent sur le disque.")) return;

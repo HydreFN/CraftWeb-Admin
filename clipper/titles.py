@@ -81,6 +81,10 @@ def build_description(body: str, cfg: Config, video, start: float) -> str:
         timecode=fmt_ts(start),
         channel=video["channel"] or "",
     )
+    keys = video.keys() if hasattr(video, "keys") else []
+    attribution = video["attribution"] if "attribution" in keys else None
+    if attribution:  # licence Creative Commons : la mention de l'auteur est obligatoire
+        footer = f"{footer.strip()}\n{attribution}"
     return f"{body.strip()}\n\n{footer.strip()}"
 
 

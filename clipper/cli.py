@@ -108,6 +108,35 @@ def stats():
     typer.echo("Le suivi arrive en phase 4.")
 
 
+radar_app = typer.Typer(help="Trend Radar : tendances et vidéos à clipper.")
+app.add_typer(radar_app, name="radar")
+
+
+@radar_app.command("scan")
+def radar_scan(categories: List[str] = typer.Option(["all"], "--categorie", "-c", help="gaming, fortnite, podcasts…"),
+               window: str = typer.Option("7d", "--periode", help="1h, 24h, 7d ou 30d"),
+               platforms: List[str] = typer.Option(["youtube", "twitch", "kick", "google_trends"], "--plateforme")):
+    """Relève les tendances et les vidéos candidates (API officielles)."""
+    from .radar.engine import Radar
+
+    res = Radar(_state["cfg"], _state["db"].conn).scan({"categories": categories, "window": window,
+                                                         "platforms": platforms})
+    typer.echo(f"{res['items']} vidéo(s), {res['trends']} tendance(s).")
+    for src, st in res["sources"].items():
+        typer.echo(f"  {src:14} {'ok' if st.get('ok') else st.get('message')}")
+
+
+@radar_app.command("top")
+def radar_top(n: int = typer.Option(20, "--n"), min_score: float = typer.Option(0, "--score-min")):
+    """Affiche les meilleures vidéos à clipper (dernier relevé)."""
+    from .radar.queries import list_items
+
+    for it in list_items(_state["db"].conn, {"min_score": min_score or None}, n):
+        typer.echo(f"{it['score']:>4.0f}/100  conf. {it['confidence']:>3.0f} %  {it['platform']:7} {it['kind']:6} "
+                   f"{(it['title'] or '')[:60]}")
+        typer.echo(f"           {it['url']}  — {it['rights_label']}")
+
+
 @app.command()
 def candidates(video_id: int = typer.Argument(..., help="id de la vidéo (voir clipper status)")):
     """Liste les clips candidats d'une vidéo (aperçu texte en attendant la revue web)."""

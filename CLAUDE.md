@@ -9,6 +9,7 @@ Le dépôt contient aussi `craftweb-admin.html`, sans rapport avec Clipper : ne 
 1. ✅ Ingestion (yt-dlp), transcription (WhisperX), sélection (Claude).
 2. ✅ Bornes, titres, découpe ffmpeg, miniatures, revue web (FastAPI).
    ✅ Application Windows : interface graphique, Setup.exe, GPU (NVENC, CUDA). Publiée par GitHub Actions dans les Releases.
+   ✅ Trend Radar (v0.4.0) : tendances, Viral Score, analyse IA, Shorts 9:16 + sous-titres, Auto Radar.
 3. Publication YouTube + quota.
 4. Suivi (Analytics) + export CSV.
 Après chaque phase : démo sur une vraie vidéo **chez l'utilisateur** (le conteneur cloud est bloqué par YouTube et n'a pas les clés), attendre son OK.
@@ -52,6 +53,14 @@ python -m clipper.gui --selftest   # autotest sans fenêtre (utilisé par la CI 
 - `system.py` : dossiers (installé / dev), premier lancement, `.env`, tests de clés, diagnostic GPU/ffmpeg/deno/WhisperX.
 - `jobs.py` : `JobManager` (un travail à la fois, progression, annulation) et `LogBuffer` (journal pour l'interface ; ne pas nommer un attribut `lock` dans un `logging.Handler`).
 - `webapp.py` : application FastAPI complète (`SETTINGS` = schéma du formulaire de réglages), `review.register()` y ajoute la revue.
+- `radar/` (Trend Radar) :
+  - `store.py` tables `radar_*` (créées par `DB()`), `http.py` (cache SQLite TTL, nouvelles tentatives 429/5xx, `Quota` YouTube à l'heure du Pacifique, unités réservées avant l'appel et rendues en cas d'échec),
+  - `providers/` : `youtube.py` (Data v3), `twitch.py` (Helix, jeton client credentials), `kick.py` (Public API v2 : directs/catégories seulement), `google_trends.py` (RSS public). TikTok/Instagram : affichés « non disponibles », jamais simulés.
+  - `categories.py` (intégrées + `radar.custom_categories`), `topics.py` (normalisation, `TrendIndex`), `scoring.py` (Viral Score : composante incalculable retirée du dénominateur ; confiance = Σ max × qualité),
+  - `engine.py` (`Radar.scan` : une source en échec n'arrête pas les autres ; `rescore`, droits own/cc/confirmed/unknown, apprentissage `radar_feedback`), `queries.py` (lectures du tableau de bord),
+  - `analysis.py` (métadonnées : AUCUN timestamp ; transcription : moments par indices de phrase, `prompts/radar_*.md`), `actions.py` (import avec droits, `generate_shorts`), `runner.py` (file réseau séparée du GPU + Auto Radar + alertes), `web.py` (routes `/radar`, `/api/radar/*`).
+- `vertical.py` : export 9:16 (cadre centré sur le visage médian, ASS mot à mot, ffmpeg lancé dans le dossier de sortie pour éviter l'échappement des chemins Windows du filtre `subtitles`).
+- `notify.py` : toasts Windows via PowerShell/WinRT ; AUMID `Clipper.Desktop` posé sur le raccourci du menu Démarrer par l'installateur.
 - `gui.py` : serveur uvicorn sur un port libre + fenêtre pywebview (`NativeApi` : sélecteurs de fichiers), repli navigateur, `--selftest`.
 
 ## Conventions
@@ -64,4 +73,6 @@ python -m clipper.gui --selftest   # autotest sans fenêtre (utilisé par la CI 
 - Pas de dépendance inutile. Pas d'identifiant de modèle dans les messages de commit.
 - Fichiers d'un clip dans un dossier par jeu de bornes (`clips/<id>/<start_ms>_<end_ms>/`) : un ajustement ne réécrit jamais un fichier existant.
 - Tests obligatoires sur : bornes, parsing de la sortie Claude, quota, doublons. Les tests médias génèrent des vidéos synthétiques avec ffmpeg (petites tailles, `preset ultrafast`) ; garder la suite sous ~2 min.
+- Trend Radar : ne jamais afficher de donnée non relevée ; les tests utilisent `tests/radar_fakes.py` (réponses conformes aux API documentées) via `httpx.MockTransport` et `create_app(..., radar_transport=, radar_keys=, radar_call=, auto_radar=False)`.
+- Les paramètres variables d'une requête mise en cache (dates) doivent être arrondis, sinon le cache ne sert jamais (cf. `publishedAfter`).
 - Branche de travail : `claude/clipper-youtube-clips-eth6cz`.

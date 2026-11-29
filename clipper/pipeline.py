@@ -261,9 +261,10 @@ STEPS = [("downloaded", step_download), ("transcribed", step_transcribe), ("sele
          ("bounded", step_bounds), ("titled", step_titles), ("cut", step_cut), ("ready", step_thumbs)]
 
 
-def process_video(cfg: Config, db: DB, video_id: int, **deps) -> bool:
-    """Fait avancer une vidéo jusqu'au bout. Renvoie False en cas d'échec (déjà journalisé)."""
-    for target, fn in STEPS:
+def process_video(cfg: Config, db: DB, video_id: int, until: str | None = None, **deps) -> bool:
+    """Fait avancer une vidéo jusqu'au bout (ou jusqu'à l'étape `until`). False en cas d'échec (journalisé)."""
+    steps = STEPS if until is None else STEPS[: [t for t, _ in STEPS].index(until) + 1]
+    for target, fn in steps:
         video = db.get_video(video_id)
         if stage_index(video["stage"]) >= stage_index(target):
             continue

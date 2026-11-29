@@ -74,6 +74,17 @@ class JobManager:
         self.queue.put(("install", None))
         return True
 
+    def submit_fn(self, key: str, label: str, fn: Callable, video_id: int | None = None) -> bool:
+        """Travail générique : fn(progress, cancel). Une seule occurrence de `key` à la fois."""
+        with self.lock:
+            if any(j[0] == "fn" and j[1] == key for j in self.pending) or \
+               (self.current and self.current.get("key") == key):
+                return False
+            job = ("fn", key, label, fn, video_id)
+            self.pending.append(job)
+        self.queue.put(job)
+        return True
+
     def cancel(self) -> None:
         """Interrompt le travail en cours et vide la file."""
         with self.lock:
@@ -92,25 +103,34 @@ class JobManager:
 
     def status(self) -> dict:
         with self.lock:
-            return {"current": dict(self.current) if self.current else None,
-                    "queued": [vid for kind, vid in self.pending if kind == "video"],
-                    "install_queued": ("install", None) in self.pending}
+            cur = {k: v for k, v in self.current.items() if k != "fn"} if self.current else None
+            return {"current": cur,
+                    "queued": [j[1] if j[0] == "video" else j[4] for j in self.pending
+                               if j[0] == "video" or (j[0] == "fn" and j[4])],
+                    "install_queued": ("install", None) in self.pending,
+                    "tasks_queued": [j[2] for j in self.pending if j[0] == "fn"]}
 
     # ── Boucle ──────────────────────────────────────────────
 
     def _loop(self) -> None:
         while True:
-            kind, vid = self.queue.get()
+            job = self.queue.get()
+            kind = job[0]
             with self.lock:
-                if (kind, vid) not in self.pending:
+                if job not in self.pending:
                     continue  # annulé entre-temps
-                self.pending.remove((kind, vid))
-                self.current = {"kind": kind, "video_id": vid, "label": "Démarrage…", "pct": None,
-                                "started": time.time()}
+                self.pending.remove(job)
+                vid = job[1] if kind == "video" else (job[4] if kind == "fn" else None)
+                self.current = {"kind": "task" if kind == "fn" else kind, "video_id": vid, "label": "Démarrage…",
+                                "pct": None, "started": time.time()}
+                if kind == "fn":
+                    self.current.update(key=job[1], title=job[2])
             self.cancel_event.clear()
             try:
                 if kind == "video":
                     self._run_video(vid)
+                elif kind == "fn":
+                    self._run_fn(job)
                 else:
                     self._run_install()
             except Exception:
@@ -119,6 +139,19 @@ class JobManager:
                 with self.lock:
                     self.current = None
                 self.proc = None
+
+    def _run_fn(self, job) -> None:
+        from .pipeline import Cancelled
+
+        _, key, label, fn, vid = job
+        log.info("── %s", label)
+        try:
+            fn(self._progress, self.cancel_event.is_set)
+        except (Cancelled, InterruptedError):
+            log.warning("%s : interrompu", label)
+        except Exception as exc:
+            log.error("%s : échec — %s", label, exc)
+            log.debug("Détail", exc_info=True)
 
     def _progress(self, video_id: int, label: str, pct: float | None) -> None:
         with self.lock:

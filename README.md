@@ -25,6 +25,31 @@ Emplacements : application dans `%LOCALAPPDATA%\Programs\Clipper`, réglages, cl
 
 Optimisations GPU (RTX) : WhisperX en float16 avec TF32, lot de 16 (12 Go de VRAM) ; découpe encodée en NVENC avec décodage CUDA ; repli automatique sur le processeur si le GPU échoue.
 
+## Trend Radar : trouver les vidéos à clipper
+
+Onglet **Trend Radar** de l'application (ou `clipper radar scan` / `clipper radar top`).
+
+1. **Tendances** relevées sur les sources officielles, puis **découverte** de vidéos longues, podcasts et rediffusions de streams par catégorie : Gaming, Fortnite, GTA VI, Roblox, Minecraft, Automobile, Streaming, Humour, Podcasts, Business, IA, Actualités, Toutes, plus tes catégories.
+2. **Viral Score /100** pour chaque vidéo : sujet (20), croissance des vues normalisée par la taille du créateur (20), engagement (15), fraîcheur (10), potentiel de clipping (20), faible concurrence (10), compatibilité avec ta niche (5). Une statistique indisponible est retirée du calcul (pas de pénalité) et fait baisser l'**indice de confiance**, affiché à part. Paliers : 90+ Exceptionnel, 80+ Très élevé, 70+ Élevé, 50+ Moyen, sinon Faible. C'est une estimation, pas une garantie.
+3. **Analyser** : Claude estime le potentiel à partir du titre et de la description, **sans aucun timestamp** (le contenu n'a pas été vu). Seuls les chapitres écrits par le créateur sont repris.
+4. **Générer les clips** : vérification des droits → import → téléchargement → transcription (GPU) → Claude repère les meilleurs moments **dans la transcription réelle** (passages exacts) → **recadrage 9:16** centré sur le visage → **sous-titres** mot à mot incrustés → export prêt à publier dans `Vidéos\Clipper\exports\<vidéo>\` (`.mp4` 1080×1920, `.srt`, `.txt` avec titre, accroche, description, hashtags, plateforme conseillée). Option : clips horizontaux 2–5 min avec la revue habituelle.
+5. **Droits** : « Ta chaîne » (déclarée dans le profil), « Creative Commons » (licence CC BY sur YouTube : la mention de l'auteur est ajoutée automatiquement), sinon « Autorisation requise » : l'import exige de confirmer détenir les droits ou une autorisation écrite (confirmation horodatée).
+6. **Tableau de bord** : Top 20, recommandations personnalisées, tendances en direct (Twitch, Kick) et du jour (Google Trends), sujets émergents, forte demande / faible concurrence, classement des niches, formats performants, hashtags, créateurs en croissance, graphiques d'évolution, historique des scans, favoris. Filtres : plateforme, catégorie, langue, pays, vues, durée, score minimum, 1 h / 24 h / 7 j / 30 j, droits, et **mode Gaming** (jeux suivis).
+7. **Auto Radar** (tant que Clipper est ouvert) : toutes les 15 min, 30 min, 1 h, 6 h ou chaque jour, avec **notification Windows** au-delà d'un Viral Score et d'une confiance choisis. Le cache et le budget de quota évitent d'épuiser les API.
+8. **Personnalisation** : chaînes, niches, jeux et public dans le profil ; les favoris, imports, clips générés et les performances réelles importées (`titre;vues`) affinent les recommandations.
+
+| Source | Données | Clé (gratuite) |
+|---|---|---|
+| YouTube Data API v3 | vidéos tendance, recherches, vues, j'aime, commentaires, abonnés, licence | `YOUTUBE_API_KEY` — console.cloud.google.com → activer « YouTube Data API v3 » → Identifiants → Clé API |
+| YouTube Shorts | même API (vidéos ≤ 3 min) | même clé |
+| Twitch Helix | jeux tendance, directs, rediffusions (VOD) et leurs vues | `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET` — dev.twitch.tv/console/apps |
+| Kick Public API | directs et spectateurs par catégorie (pas de rediffusions dans l'API) | `KICK_CLIENT_ID` + `KICK_CLIENT_SECRET` — kick.com → paramètres → Développeur |
+| Google Trends | recherches tendance du jour (flux RSS public) | aucune |
+| TikTok | **non disponible** : pas d'API publique de tendances (Research API réservée aux chercheurs agréés) | — |
+| Instagram Reels | **non intégré** : API Graph réservée aux comptes pros validés, 30 hashtags/semaine | — |
+
+Quota YouTube : 10 000 unités/jour par projet Google, partagées avec la future publication (1 600 par upload). Le radar se limite à `radar.youtube_daily_budget` (6 000 par défaut) ; une recherche coûte 100 unités, une liste de 50 vidéos 1 unité. Les clés se saisissent dans **Réglages → Clés API** (bouton Tester) et restent dans `%APPDATA%\Clipper\.env`.
+
 ## Installation manuelle (développement, ligne de commande)
 
 ### 1. Outils système

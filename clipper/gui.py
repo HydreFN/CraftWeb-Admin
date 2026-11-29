@@ -158,12 +158,22 @@ def selftest() -> int:
     port = free_port()
     server, thread = start_server(app, port)
     pages = {}
-    for path in ("/", "/settings", "/components", "/api/state", "/api/settings", "/static/app.css"):
+    for path in ("/", "/radar", "/settings", "/components", "/api/state", "/api/settings", "/api/radar/meta",
+                 "/static/app.css", "/static/radar.js"):
         with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=200) as r:
             pages[path] = r.status
     report["pages"] = pages
     comps = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/components", timeout=300).read())
     report["components"] = {k: v.get("detail") for k, v in comps.items() if isinstance(v, dict)}
+    # Trend Radar : relevé réel du flux public Google Trends (sans clé). Un échec réseau est signalé, pas bloquant.
+    try:
+        from .db import DB
+        from .radar.engine import Radar
+
+        res = Radar(cfg, DB(cfg.path("db")).conn).scan({"platforms": ["google_trends"]})
+        report["radar_google_trends"] = {"tendances": res["trends"], "sources": res["sources"]}
+    except Exception as exc:
+        report["radar_google_trends"] = f"ERREUR {exc}"
     server.should_exit = True
     thread.join(timeout=5)
     print(json.dumps(report, ensure_ascii=False, indent=2))

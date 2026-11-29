@@ -41,6 +41,7 @@ DEFAULTS: dict = {
     "llm": {
         "selection": {"model": "claude-opus-5-5", "effort": "high", "max_tokens": 32000},
         "titles": {"model": "claude-opus-5-5", "effort": "medium", "max_tokens": 8000},
+        "radar": {"model": "claude-opus-5-5", "effort": "medium", "max_tokens": 16000},
         "fallbacks": True,
         "pricing": {"claude-opus-5-5": {"input": 4.0, "output": 20.0}},
     },
@@ -71,6 +72,18 @@ DEFAULTS: dict = {
         "stroke_color": "#000000", "stroke_width": 8, "box_color": "#000000", "box_opacity": 0.0,
     },
     "review": {"host": "127.0.0.1", "port": 8765},
+    "radar": {
+        "youtube_daily_budget": 6000, "youtube_reserve_units": 300, "max_searches_per_scan": 4,
+        "twitch_top_games_viewers": 12, "keep_days": 14, "retries": 3, "backoff": 1.5,
+        "cache_minutes": {"trending": 30, "search": 120, "live": 5, "rss": 30, "vod": 30},
+        "auto": {"enabled": False, "interval_minutes": 60, "notify_score": 85, "notify_min_confidence": 50,
+                 "params": {}},
+        "profile": {"channels": {"youtube": [], "twitch": [], "kick": []}, "niches": [], "games": [],
+                    "audience": {"language": "fr", "country": "FR"}},
+        "custom_categories": [],
+        "shorts": {"min_duration": 15, "max_duration": 90, "max_moments": 8, "subtitles": True,
+                   "font": "Arial", "font_size": 80, "words_per_line": 4, "highlight": "#FFE14D"},
+    },
 }
 
 

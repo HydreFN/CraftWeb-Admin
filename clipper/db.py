@@ -24,8 +24,14 @@ CLIP_STATUSES = ("candidate", "rejected_bounds", "approved", "rejected")
 
 # Colonnes ajoutées avec l'application Windows (import de fichiers locaux).
 VIDEO_COLUMNS_V3 = {
-    "kind": "TEXT NOT NULL DEFAULT 'youtube'",  # youtube | local
+    "kind": "TEXT NOT NULL DEFAULT 'youtube'",  # youtube | local | remote (Twitch, Kick…)
     "link_youtube_id": "TEXT",                  # vidéo YouTube d'origine (liens des descriptions)
+}
+
+# Colonnes ajoutées avec le Trend Radar.
+VIDEO_COLUMNS_V4 = {
+    "attribution": "TEXT",       # mention obligatoire (licence Creative Commons) ajoutée aux descriptions
+    "radar_item_id": "INTEGER",  # vidéo importée depuis le Trend Radar
 }
 
 # Colonnes ajoutées en phase 2 (ajoutées à chaud aux bases de la phase 1).
@@ -123,6 +129,10 @@ class DB:
         self.conn.commit()
         self._ensure_columns("clips", CLIP_COLUMNS_V2)
         self._ensure_columns("videos", VIDEO_COLUMNS_V3)
+        self._ensure_columns("videos", VIDEO_COLUMNS_V4)
+        from .radar.store import ensure_schema  # tables du Trend Radar
+
+        ensure_schema(self.conn)
         # Bases antérieures : le lien source d'une vidéo YouTube est son propre identifiant.
         self.conn.execute("UPDATE videos SET link_youtube_id = youtube_id"
                           " WHERE kind = 'youtube' AND link_youtube_id IS NULL")

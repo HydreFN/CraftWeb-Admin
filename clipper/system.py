@@ -115,7 +115,15 @@ def ensure_user_config() -> Path:
 
 # ── Clés API (.env) ─────────────────────────────────────────
 
-KEYS = {"ANTHROPIC_API_KEY": "Anthropic (Claude)", "HF_TOKEN": "Hugging Face (locuteurs)"}
+KEYS = {
+    "ANTHROPIC_API_KEY": "Anthropic (Claude)",
+    "HF_TOKEN": "Hugging Face (locuteurs)",
+    "YOUTUBE_API_KEY": "YouTube Data API (Trend Radar)",
+    "TWITCH_CLIENT_ID": "Twitch — Client ID",
+    "TWITCH_CLIENT_SECRET": "Twitch — Client secret",
+    "KICK_CLIENT_ID": "Kick — Client ID",
+    "KICK_CLIENT_SECRET": "Kick — Client secret",
+}
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -185,6 +193,45 @@ def test_hf_token(token: str) -> tuple[bool, str]:
         return True, f"Jeton valide ({name}), accès au modèle de diarisation accordé."
     except httpx.HTTPError as exc:
         return False, f"Impossible de joindre Hugging Face : {exc}"
+
+
+def _radar_probe(make, keys: dict) -> tuple[bool, str]:
+    """Test d'une clé du radar avec un appel minimal (base temporaire, sans cache)."""
+    import sqlite3
+
+    from .config import DEFAULTS, Config
+    from .radar.engine import Radar
+    from .radar.http import SourceError
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    from .radar.store import ensure_schema
+
+    ensure_schema(conn)
+    try:
+        radar = Radar(Config(copy_defaults(DEFAULTS)), conn, keys=keys)
+        radar.http.retries = 0
+        return True, make(radar)
+    except SourceError as exc:
+        return False, str(exc)
+
+
+def copy_defaults(d: dict) -> dict:
+    import copy
+
+    return copy.deepcopy(d)
+
+
+def test_radar_key(key: str, value: str, env: dict) -> tuple[bool, str]:
+    keys = {**env, key: value}
+    if key == "YOUTUBE_API_KEY":
+        return _radar_probe(lambda r: (r.youtube().trending("FR", max_results=1), "Clé valide (1 unité utilisée).")[1],
+                            keys)
+    if key.startswith("TWITCH"):
+        return _radar_probe(lambda r: (r.twitch().check(), "Identifiants Twitch valides.")[1], keys)
+    if key.startswith("KICK"):
+        return _radar_probe(lambda r: (r.kick().check(), "Identifiants Kick valides.")[1], keys)
+    return False, "clé inconnue"
 
 
 # ── Diagnostic des composants ───────────────────────────────

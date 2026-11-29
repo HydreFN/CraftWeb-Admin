@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Trend Radar — Clipper{% endblock %}
+{% block body %}
+<div class="title-row">
+  <h1>Trend Radar</h1>
+  <div id="sources" class="src-chips"></div>
+  <div class="grow"></div>
+  <span id="scan-state" class="muted small-text"></span>
+  <button id="scan" class="primary"><svg viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6a6 6 0 11-6 6H4a8 8 0 108-8z"/></svg>Lancer le scan</button>
+  <button id="scan-cancel" class="danger" hidden>Arrêter</button>
+</div>
+<p class="muted disclaimer">Données issues des API officielles (YouTube, Twitch, Kick) et du flux public Google Trends. Le Viral Score est une estimation, pas une garantie de viralité ; l'indice de confiance indique la part du score fondée sur des données réellement mesurées.</p>
+<div id="alerts"></div>
+
+<section class="card filters">
+  <div class="frow">
+    <div class="fgroup"><label>Plateformes</label><div id="f-platforms" class="chips"></div></div>
+    <div class="fgroup"><label>Période</label>
+      <div class="seg" id="f-window">
+        <button data-v="1h">1 h</button><button data-v="24h">24 h</button><button data-v="7d" class="on">7 jours</button><button data-v="30d">30 jours</button>
+      </div></div>
+  </div>
+  <div class="frow">
+    <div class="fgroup"><label for="f-category">Catégorie</label><select id="f-category"></select></div>
+    <div class="fgroup"><label for="f-language">Langue</label><select id="f-language">
+      <option value="">Toutes</option><option value="fr">Français</option><option value="en">Anglais</option><option value="es">Espagnol</option><option value="de">Allemand</option><option value="it">Italien</option><option value="pt">Portugais</option></select></div>
+    <div class="fgroup"><label for="f-region">Pays</label><select id="f-region">
+      <option value="FR">France</option><option value="BE">Belgique</option><option value="CH">Suisse</option><option value="CA">Canada</option><option value="US">États-Unis</option><option value="GB">Royaume-Uni</option><option value="ES">Espagne</option><option value="DE">Allemagne</option><option value="">Tous (liste)</option></select></div>
+    <div class="fgroup"><label for="f-rights">Droits</label><select id="f-rights">
+      <option value="">Tous</option><option value="usable">Réutilisables (ma chaîne, CC, autorisées)</option><option value="own">Ma chaîne</option><option value="cc">Creative Commons</option><option value="unknown">Autorisation requise</option></select></div>
+    <div class="fgroup"><label for="f-score">Score min. <b id="f-score-v">0</b></label><input type="range" id="f-score" min="0" max="100" step="5" value="0"></div>
+  </div>
+  <details class="adv"><summary>Filtres avancés et mode Gaming</summary>
+    <div class="frow">
+      <div class="fgroup"><label>Vues min.</label><input type="number" id="f-minviews" min="0" placeholder="0"></div>
+      <div class="fgroup"><label>Vues max.</label><input type="number" id="f-maxviews" min="0"></div>
+      <div class="fgroup"><label>Durée min. (min)</label><input type="number" id="f-mindur" min="0"></div>
+      <div class="fgroup"><label>Durée max. (min)</label><input type="number" id="f-maxdur" min="0"></div>
+      <div class="fgroup"><label class="check inline"><input type="checkbox" id="f-long"> Contenus longs seulement (recherche YouTube)</label></div>
+    </div>
+    <div class="frow">
+      <div class="fgroup grow"><label class="check inline"><input type="checkbox" id="f-gaming"> Mode Gaming : suivre précisément ces jeux</label>
+        <div id="games-box" class="chips-input" hidden><div id="games-chips" class="chips"></div><input id="games-input" placeholder="Ajouter un jeu (Entrée)…" list="games-suggest"><datalist id="games-suggest"></datalist></div>
+      </div>
+    </div>
+  </details>
+</section>
+
+<div class="tabs" id="tabs">
+  <button data-tab="top" class="on">Top 20</button>
+  <button data-tab="trends">Tendances</button>
+  <button data-tab="favorites">Favoris</button>
+  <button data-tab="history">Historique</button>
+  <button data-tab="profile">Profil &amp; Auto Radar</button>
+</div>
+
+<div data-pane="top">
+  <section id="reco-wrap" hidden><h2>Recommandé pour toi</h2><div id="reco" class="grid small"></div></section>
+  <div id="top" class="grid"></div>
+</div>
+<div data-pane="trends" hidden><div id="trends"></div></div>
+<div data-pane="favorites" hidden><div id="favorites" class="grid"></div></div>
+<div data-pane="history" hidden><div id="history"></div></div>
+<div data-pane="profile" hidden><div id="profile"></div></div>
+
+<div id="drawer" class="drawer" hidden><div class="drawer-box"><button class="ghost close" id="drawer-close">✕</button><div id="drawer-body"></div></div></div>
+
+<div id="rights-dialog" class="modal" hidden>
+  <div class="modal-box">
+    <h2>Droits de réutilisation</h2>
+    <p id="rights-msg"></p>
+    <label class="check"><input type="checkbox" id="rights-ok"> Je confirme détenir les droits sur cette vidéo ou une autorisation écrite de son auteur pour la réutiliser.</label>
+    <p class="muted small-text">La confirmation est enregistrée avec la date. Sans autorisation, ne publie pas de clips tirés de cette vidéo.</p>
+    <div class="modal-actions"><button class="ghost" id="rights-cancel">Annuler</button><button class="primary" id="rights-go" disabled>Continuer</button></div>
+  </div>
+</div>
+
+<div id="gen-dialog" class="modal" hidden>
+  <div class="modal-box">
+    <h2>Générer les clips</h2>
+    <p class="muted">La vidéo est téléchargée et transcrite sur ton PC (GPU), puis Claude repère les meilleurs moments dans la transcription réelle.</p>
+    <label class="radio"><input type="radio" name="gen-mode" value="shorts" checked> <b>Shorts verticaux 9:16</b> : recadrage sur le visage, sous-titres incrustés, prêts à publier (TikTok, Shorts, Reels)</label>
+    <label class="radio"><input type="radio" name="gen-mode" value="horizontal"> <b>Clips horizontaux 2–5 min</b> : le Clipper habituel, avec la page de revue</label>
+    <label class="radio"><input type="radio" name="gen-mode" value="both"> <b>Les deux</b></label>
+    <div class="modal-actions"><button class="ghost" id="gen-cancel">Annuler</button><button class="primary" id="gen-go">Générer</button></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/radar.js"></script>{% endblock %}
