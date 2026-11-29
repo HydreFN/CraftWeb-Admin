@@ -33,6 +33,12 @@ $env:UV_PYTHON_INSTALL_DIR = Join-Path $AppDir "python"
 $env:UV_CACHE_DIR = Join-Path $LogDir "uv-cache"
 $env:UV_PYTHON_PREFERENCE = "only-managed"
 $env:UV_LINK_MODE = "copy"
+# Réseau : certificats du magasin Windows (indispensable si un antivirus ou un proxy d'entreprise inspecte
+# le HTTPS : Kaspersky, Avast, ESET, Bitdefender…), délais longs pour PyTorch CUDA (≈ 2,5 Go), tentatives.
+$env:UV_NATIVE_TLS = "1"
+$env:UV_HTTP_TIMEOUT = "900"
+$env:UV_HTTP_RETRIES = "8"
+$env:UV_CONCURRENT_DOWNLOADS = "4"
 $env:PATH = "$Bin;$env:PATH"
 
 function Say($msg) {
@@ -53,17 +59,58 @@ function Fail($msg) {
   exit 1
 }
 
-function Run($what, [string[]]$arguments) {
-  Say $what
-  # PowerShell 5.1 : avec « Stop », la moindre ligne sur stderr (progression d'uv) deviendrait une erreur.
-  $ErrorActionPreference = "Continue"
-  & $Uv @arguments 2>&1 | ForEach-Object {
-    $text = "$_"
-    if ($text.Trim()) { Write-Host "    $text"; Add-Content -Path $Log -Value "    $text" -Encoding UTF8 }
+function Use-SystemProxy {
+  # uv n'utilise pas le proxy configuré dans Windows : on le lui transmet s'il y en a un.
+  if ($env:HTTPS_PROXY -or $env:HTTP_PROXY) { Say "Proxy déjà défini : $($env:HTTPS_PROXY)$($env:HTTP_PROXY)"; return }
+  try {
+    $target = [Uri]"https://pypi.org/"
+    $proxy = [System.Net.WebRequest]::GetSystemWebProxy().GetProxy($target)
+    if ($proxy -and $proxy.Host -ne $target.Host) {
+      $env:HTTPS_PROXY = $proxy.AbsoluteUri.TrimEnd("/")
+      $env:HTTP_PROXY = $env:HTTPS_PROXY
+      Say "Proxy Windows détecté et utilisé : $($env:HTTPS_PROXY)"
+    }
+  } catch {}
+}
+
+function Test-Network {
+  # Diagnostic clair avant les téléchargements : quel site est injoignable, et pourquoi.
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  $sites = @(
+    @{ Name = "PyPI (bibliothèques Python)"; Url = "https://pypi.org/simple/pip/" },
+    @{ Name = "GitHub (interpréteur Python)"; Url = "https://github.com/astral-sh/python-build-standalone/releases" }
+  )
+  if ($WhisperX) { $sites += @{ Name = "PyTorch (CUDA)"; Url = "https://download.pytorch.org/whl/" } }
+  $ok = $true
+  foreach ($s in $sites) {
+    try {
+      Invoke-WebRequest -Uri $s.Url -Method Head -UseBasicParsing -TimeoutSec 30 | Out-Null
+      Say "Connexion OK : $($s.Name)"
+    } catch {
+      $ok = $false
+      Say "Connexion IMPOSSIBLE : $($s.Name) — $($_.Exception.Message)"
+    }
   }
-  $code = $LASTEXITCODE
-  $ErrorActionPreference = "Stop"
-  if ($code -ne 0) { Fail "$what (code $code)" }
+  if (-not $ok) {
+    Say "Pistes : vérifier la connexion Internet ; désactiver temporairement l'analyse HTTPS de l'antivirus ou le VPN ;"
+    Say "autoriser pypi.org, files.pythonhosted.org, github.com et download.pytorch.org dans le pare-feu."
+  }
+}
+
+function Run($what, [string[]]$arguments, [int]$attempts = 3) {
+  for ($n = 1; $n -le $attempts; $n++) {
+    if ($n -eq 1) { Say $what } else { Say "$what — nouvel essai $n/$attempts dans 15 s…"; Start-Sleep -Seconds 15 }
+    # PowerShell 5.1 : avec « Stop », la moindre ligne sur stderr (progression d'uv) deviendrait une erreur.
+    $ErrorActionPreference = "Continue"
+    & $Uv @arguments 2>&1 | ForEach-Object {
+      $text = "$_"
+      if ($text.Trim()) { Write-Host "    $text"; Add-Content -Path $Log -Value "    $text" -Encoding UTF8 }
+    }
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
+    if ($code -eq 0) { return }
+  }
+  Fail "$what (code $code) — souvent un problème réseau : voir les pistes ci-dessus et relancer « Réparer Clipper »"
 }
 
 function Install-Base {
@@ -104,6 +151,8 @@ function Install-WhisperX {
 
 Say "──── Clipper : $(if ($WhisperX) { 'WhisperX' } elseif ($Repair) { 'réparation' } else { 'installation' }) dans $AppDir"
 if (-not (Test-Path $Uv)) { Fail "uv.exe introuvable dans $Bin" }
+Use-SystemProxy
+Test-Network
 
 if ($WhisperX) {
   Install-WhisperX

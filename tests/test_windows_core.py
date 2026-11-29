@@ -95,3 +95,20 @@ def test_repli_processeur_si_nvenc_indisponible(petite_video, tmp_path):
     out = cut_clip(petite_video, tmp_path / "c.mp4", 1.0, 5.0, ccfg)
     assert probe_duration(out) == pytest.approx(4.0, abs=0.15)
     assert pick_encoder({**ccfg, "encoder": "x264"}) == "libx264"
+
+
+def test_erreurs_reseau_expliquees():
+    from clipper.ingest import explain_error
+    assert "antivirus" in explain_error(RuntimeError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"))
+    assert "délai dépassé" in explain_error(RuntimeError("Read timed out. (read timeout=20)"))
+    assert "cookies" in explain_error(RuntimeError("ERROR: [youtube] x: Sign in to confirm you're not a bot"))
+    assert explain_error(RuntimeError("autre chose")) == "autre chose"
+
+
+def test_script_installation_reseau():
+    from pathlib import Path
+    ps = (Path(__file__).resolve().parent.parent / "packaging" / "install-deps.ps1").read_bytes()
+    assert ps.startswith(b"\xef\xbb\xbf")  # BOM UTF-8 : obligatoire pour PowerShell 5.1
+    text = ps.decode("utf-8-sig")
+    for needle in ("UV_NATIVE_TLS", "UV_HTTP_TIMEOUT", "Use-SystemProxy", "Test-Network", "nouvel essai"):
+        assert needle in text

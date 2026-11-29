@@ -19,6 +19,8 @@ ingest:
   # d'un navigateur où tu es connecté (firefox, chrome, edge, safari…) ou un fichier cookies.txt.
   cookies_from_browser: null
   cookies_file: null
+  # Proxy pour les téléchargements, si ton réseau en impose un (ex. "http://proxy.local:8080").
+  proxy: null
 
 transcription:
   engine: whisperx            # seul moteur v1 ; l'interface permet d'en ajouter un autre

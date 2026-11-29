@@ -25,6 +25,7 @@ DEFAULTS: dict = {
         "min_source_duration": 600,
         "cookies_from_browser": None,
         "cookies_file": None,
+        "proxy": None,
     },
     "transcription": {
         "engine": "whisperx",

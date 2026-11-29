@@ -35,7 +35,9 @@ def add(urls: List[str] = typer.Argument(..., help="URL de vidéo, de playlist o
         try:
             new, known, short = add_url(_state["cfg"], _state["db"], url)
         except Exception as exc:
-            log.error("Impossible de lire %s — %s", url, exc)
+            from .ingest import explain_error
+
+            log.error("Impossible de lire %s — %s", url, explain_error(exc))
             continue
         typer.echo(f"{url} : {new} nouvelle(s), {known} déjà connue(s), {short} trop courte(s)")
 

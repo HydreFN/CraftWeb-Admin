@@ -33,6 +33,31 @@ def normalize_url(url: str) -> str:
     return url
 
 
+NETWORK_HINTS = (
+    ("sign in to confirm", "YouTube demande une vérification anti-robot : dans Réglages → YouTube, choisis le navigateur "
+                           "où tu es connecté à YouTube (cookies)."),
+    ("certificate verify failed", "certificat refusé : un antivirus ou un proxy inspecte le HTTPS. Désactive l'analyse "
+                                  "HTTPS de l'antivirus, ou renseigne le proxy dans config.yaml (ingest.proxy)."),
+    ("timed out", "délai dépassé : connexion lente ou coupée. Réessaie ; si ça persiste, vérifie le VPN, le pare-feu "
+                  "ou le proxy (ingest.proxy dans config.yaml)."),
+    ("getaddrinfo failed", "nom de domaine introuvable : pas de connexion Internet, ou DNS bloqué."),
+    ("connection reset", "connexion coupée par le réseau (pare-feu, antivirus ou VPN). Réessaie."),
+    ("connection refused", "connexion refusée (pare-feu ou proxy)."),
+    ("http error 403", "accès refusé par YouTube (403) : mets à jour Clipper ou utilise les cookies du navigateur."),
+    ("http error 429", "trop de requêtes : YouTube limite temporairement ton adresse IP. Réessaie plus tard."),
+)
+
+
+def explain_error(exc: BaseException) -> str:
+    """Message d'erreur yt-dlp/réseau traduit en conseil concret (en français)."""
+    text = str(exc)
+    low = text.lower()
+    for needle, hint in NETWORK_HINTS:
+        if needle in low:
+            return f"{hint} (détail : {text.strip()[:200]})"
+    return text
+
+
 def extract_youtube_id(url: str) -> str | None:
     m = _YT_ID.search(url)
     return m.group(1) if m else None
@@ -56,12 +81,17 @@ class _YdlLogger:
 def _ydl(opts: dict, icfg: dict | None = None):
     import yt_dlp  # import tardif : accélère le démarrage de la CLI
 
-    base = {"quiet": True, "no_warnings": True, "noprogress": True, "logger": _YdlLogger()}
+    base = {"quiet": True, "no_warnings": True, "noprogress": True, "logger": _YdlLogger(),
+            # Réseau instable : délai et nouvelles tentatives (fragments compris pour les flux DASH/HLS).
+            "socket_timeout": 30, "retries": 10, "fragment_retries": 10, "extractor_retries": 3,
+            "file_access_retries": 5}
     icfg = icfg or {}
     if icfg.get("cookies_from_browser"):
         base["cookiesfrombrowser"] = (icfg["cookies_from_browser"],)
     if icfg.get("cookies_file"):
         base["cookiefile"] = icfg["cookies_file"]
+    if icfg.get("proxy"):
+        base["proxy"] = icfg["proxy"]
     return yt_dlp.YoutubeDL({**base, **opts})
 
 
@@ -167,7 +197,6 @@ def download(cfg: Config, youtube_id: str, url: str, progress=None) -> tuple[Pat
         "merge_output_format": icfg["merge_output_format"],
         "outtmpl": str(vdir / "source.%(ext)s"),
         "continuedl": True,  # reprend un téléchargement interrompu
-        "retries": 5,
     }
     if progress:
         def hook(d: dict) -> None:

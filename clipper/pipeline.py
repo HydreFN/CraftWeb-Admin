@@ -274,9 +274,10 @@ def process_video(cfg: Config, db: DB, video_id: int, until: str | None = None, 
             fn(cfg, db, video, **deps)
         except Exception as exc:  # une vidéo en échec ne bloque pas les autres
             if not isinstance(exc, Cancelled) and not (deps.get("cancel") and deps["cancel"]()):
-                log.error("%s : échec à l'étape « %s » — %s", video["youtube_id"], target, exc)
+                msg = ingest.explain_error(exc) if target == "downloaded" else str(exc)
+                log.error("%s : échec à l'étape « %s » — %s", video["youtube_id"], target, msg)
                 log.debug("Détail", exc_info=True)
-                db.set_error(video_id, f"{target}: {exc}")
+                db.set_error(video_id, f"{target}: {msg}")
                 return False
             log.warning("%s : traitement interrompu (reprendra à l'étape « %s »)",
                         video["youtube_id"], STEP_LABELS[target])

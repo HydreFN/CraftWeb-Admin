@@ -22,6 +22,12 @@ Clés gratuites à saisir dans **Réglages → Clés API** :
 - **Revue** : valide, rejette ou ajuste chaque clip ; raccourcis clavier (touche **?**).
 - Les clips sont rangés dans `Vidéos\Clipper` ; les réglages dans `%APPDATA%\Clipper`.
 
+### Problème de réseau pendant l'installation ou un téléchargement
+- La fenêtre d'installation teste d'abord l'accès à PyPI, GitHub et PyTorch et affiche le site bloqué.
+- Les certificats Windows sont utilisés (compatible avec l'analyse HTTPS des antivirus), le proxy Windows est repris automatiquement, les téléchargements ont des délais longs et sont retentés.
+- Si un téléchargement de vidéo échoue, le message explique la cause (cookies YouTube, antivirus, proxy, délai). Un proxy peut être indiqué dans Réglages → YouTube.
+- Journal : `%LOCALAPPDATA%\Clipper\install.log` (installation) et `%APPDATA%\Clipper\clipper.log` (application).
+
 ### Bon à savoir
 - La transcription utilise la carte NVIDIA (CUDA, float16) et la découpe l'encodeur NVENC, avec repli automatique sur le processeur.
 - Le modèle de transcription (≈ 3 Go) est téléchargé lors de la première transcription.

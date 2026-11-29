@@ -89,10 +89,12 @@ SETTINGS = [
          [("", "Aucun"), ("firefox", "Firefox"), ("chrome", "Chrome"), ("edge", "Edge"), ("brave", "Brave"),
           ("opera", "Opera"), ("vivaldi", "Vivaldi")],
          "Si YouTube demande de confirmer que vous n'êtes pas un robot : choisir un navigateur où vous êtes connecté."),
+        ("ingest.proxy", "Proxy de téléchargement", "text", None,
+         "Seulement si ton réseau impose un proxy, ex. http://proxy.local:8080. Vide = connexion directe."),
     ]),
 ]
 FIELDS = {f[0]: f for _, fields in SETTINGS for f in fields}
-NULLABLE = {"transcription.language", "ingest.cookies_from_browser", "thumbnail.font"}
+NULLABLE = {"transcription.language", "ingest.cookies_from_browser", "thumbnail.font", "ingest.proxy"}
 
 
 def get_path(d: dict, key: str):
@@ -264,8 +266,10 @@ def create_app(cfg: Config, desktop: bool = False, **radar_deps) -> FastAPI:
         try:
             new, known, short = add_url(state.cfg, db(), url)
         except Exception as exc:
-            log.error("Impossible de lire %s — %s", url, exc)
-            raise HTTPException(400, f"Impossible de lire cette adresse : {str(exc)[:300]}") from None
+            from .ingest import explain_error
+
+            log.error("Impossible de lire %s — %s", url, explain_error(exc))
+            raise HTTPException(400, f"Impossible de lire cette adresse : {explain_error(exc)[:400]}") from None
         return {"new": new, "known": known, "short": short}
 
     @app.post("/api/videos/local")
