@@ -1,0 +1,13 @@
+{
+  "name": "ombrelune",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ombrelune - RPG 3D dark fantasy dans le navigateur (Three.js)",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.187.0"
+  }
+}
