@@ -266,8 +266,14 @@ export class Game {
     }
     // limites du royaume
     P.pos.x = clamp(P.pos.x, -247, 247); P.pos.z = clamp(P.pos.z, -247, 247);
-    const cx = L.coastX(P.pos.z) + 6;
-    if (P.pos.x > cx) P.pos.x = cx;
+    const cx = L.coastX(P.pos.z) + 6, pier = this.world.details && this.world.details.userData.pier;
+    if (P.pos.x > cx) {
+      // le ponton s'avance plus loin que la limite de la côte : on y reste sur les planches
+      if (pier && Math.abs(P.pos.z - pier.z) < pier.hz + 0.6 && P.pos.y > pier.y - 0.8) {
+        P.pos.x = Math.min(P.pos.x, pier.x1 - 0.45);
+        P.pos.z = clamp(P.pos.z, pier.z - pier.hz + 0.35, pier.z + pier.hz - 0.35);
+      } else P.pos.x = cx;
+    }
     if (P.onTop) {
       const T = this.A.lhTop, d = Math.hypot(P.pos.x - T.x, P.pos.z - T.z) || 1e-3, r = clamp(d, 2.75, 3.25);
       P.pos.x = T.x + (P.pos.x - T.x) / d * r; P.pos.z = T.z + (P.pos.z - T.z) / d * r;

@@ -44,6 +44,17 @@ const GradeShader = {
     }`,
 };
 
+// garde-fou : aucune valeur infinie ou invalide ne doit atteindre le bloom (sinon écran noir)
+const SanitizeShader = {
+  name: 'SanitizeShader',
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){ vec4 c = texture2D(tDiffuse, vUv);
+      if (c.r != c.r || c.g != c.g || c.b != c.b) c = vec4(0.0, 0.0, 0.0, 1.0);
+      gl_FragColor = vec4(clamp(c.rgb, 0.0, 48.0), 1.0); }`,
+};
+
 export function createPost(renderer, scene, camera, samples = 0) {
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
   const rt = new THREE.WebGLRenderTarget(size.x, size.y, {
@@ -53,6 +64,7 @@ export function createPost(renderer, scene, camera, samples = 0) {
   const composer = new EffectComposer(renderer, rt);
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
+  composer.addPass(new ShaderPass(SanitizeShader));
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 1.0, 0.62, 0.8);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());

@@ -41,8 +41,11 @@ void main(){
   vec3 glow = vec3(0.06, 0.38, 2.0);
   vec3 col = mix(deep, glow, smoothstep(0.2, 0.85, n1 * 0.7 + n2 * 0.5));
   col += vec3(0.55, 0.85, 2.6) * foam * 0.75;
-  vec2 cell = floor(vec2(U.x * 2.2 - flow * 5.0, U.y * 26.0));
-  float sp = step(0.975, h21(cell)) * (0.5 + 0.5 * sin(uTime * 9.0 + h21(cell + 3.0) * 30.0));
+  // paillettes : petits reflets ronds et doux (des cellules larges faisaient des rectangles plats de près)
+  vec2 sc = vec2(U.x * 28.0 - flow * 30.0, U.y * 34.0);
+  vec2 cell = floor(sc), fr = fract(sc) - 0.5;
+  float sp = step(0.93, h21(cell)) * smoothstep(0.34, 0.03, length(fr * vec2(1.0, 1.5)))
+           * (0.5 + 0.5 * sin(uTime * 9.0 + h21(cell + 3.0) * 30.0));
   col += vec3(1.2, 1.8, 3.2) * sp;
   if (uFall > 0.5) col = mix(col, vec3(0.5, 0.8, 2.4), 0.35 + 0.4 * n3);
   // de près, la lueur s'adoucit (sinon elle éblouit l'écran)
@@ -65,9 +68,9 @@ void main(){
   vec3 R = reflect(-V, n);
   float fres = pow(1.0 - max(dot(n, V), 0.0), 4.0);
   vec3 col = mix(vec3(0.0, 0.012, 0.06), uSkyHor * 1.4, fres * 0.9);
-  float spec = pow(max(dot(R, normalize(uMoon)), 0.0), 220.0);
-  float glit = pow(max(dot(R, normalize(uMoon)), 0.0), 30.0) * step(0.8, fbm2(vWP.xz * 0.9 + uTime * 0.6));
-  col += vec3(1.0, 1.0, 1.15) * (spec * 6.0 + glit * 1.2);
+  float spec = pow(max(dot(R, normalize(uMoon)), 0.0), 420.0);
+  float glit = pow(max(dot(R, normalize(uMoon)), 0.0), 60.0) * step(0.86, fbm2(vWP.xz * 1.3 + uTime * 0.6));
+  col += vec3(0.9, 0.95, 1.1) * (spec * 2.2 + glit * 0.9);
   // rivage bioluminescent
   vec2 duv = (vWP.xz + ${L.HALF.toFixed(1)}) / ${(L.HALF * 2).toFixed(1)};
   float depth = texture2D(tDepth, duv).r;

@@ -6,6 +6,7 @@ import { buildSky, Meteors, SKY_DIRS } from './sky.js';
 import { buildWater } from './water.js';
 import { makeAll, makeMaterials, W } from './props.js';
 import { buildWorld } from './world.js';
+import { buildDetails } from './details.js';
 import { motes, Pool } from './particles.js';
 import { createPost } from './post.js';
 
@@ -131,6 +132,7 @@ export class Engine {
     // monde
     const world = buildWorld(scene, M, T, this.q);
     this.world = world;
+    world.details = buildDetails(scene, M, T, this.q, world.extras);
     await step('Construction de Brumeval…');
 
     // particules

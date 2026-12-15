@@ -19,7 +19,7 @@ export function buildWorld(scene, M, T, quality = 1) {
   const root = new THREE.Group();
   scene.add(root);
   const anchors = {};
-  const extras = { flowers: [], fireflies: [], animated: [] };
+  const extras = { flowers: [], fireflies: [], animated: [], trees: [] };
   const clear = []; // zones sans arbres {x,z,r}
   const noTree = (x, z, r) => clear.push({ x, z, r });
 
@@ -549,6 +549,7 @@ export function buildWorld(scene, M, T, quality = 1) {
       const [x, z] = p, s = kind === 'pine' ? R(0.8, 1.5) : R(0.85, 1.35);
       const by = gY(x, z) - 0.3;
       treeM[kind === 'oak' ? (rnd() < 0.5 ? 'oak0' : 'oak1') : kind].push(matrixOf(x, by, z, R(0, 6.28), s));
+      extras.trees.push({ x, z, s, kind });
       addCircle(x, z, kind === 'pine' ? 0.45 * s : 0.75 * s);
       if (kind === 'pine') addCanopy(x, z, 2.7 * s, by + 1.0 * s, by + 8.6 * s, true);
       else if (kind === 'oak') addCanopy(x, z, 3.9 * s, by + 4.0 * s, by + 11 * s);

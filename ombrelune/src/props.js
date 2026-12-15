@@ -235,6 +235,17 @@ export function makeMaterials(T) {
     const col = new THREE.Color(c);
     M['mush_' + k] = std({ map: T.mush.map, color: col, emissive: col.clone().lerp(new THREE.Color(1, 1, 1), 0.25), emissiveMap: T.mush.emissive, emissiveIntensity: 2.2, roughness: 0.4 });
   }
+  // détails : fleurs, pots, cordes, linge, flaques, marché
+  M.flowerA = std({ color: 0xff5c9a, roughness: 0.7, emissive: 0x5a0a28, emissiveIntensity: 0.7 });
+  M.flowerB = std({ color: 0xffd24a, roughness: 0.7, emissive: 0x4a3000, emissiveIntensity: 0.6 });
+  M.flowerC = std({ color: 0xc8b8ff, roughness: 0.7, emissive: 0x2a1a5a, emissiveIntensity: 0.6 });
+  M.terracotta = std({ color: 0x8a4a2e, roughness: 0.85 });
+  M.rope = std({ color: 0x3a2c20, roughness: 0.9 });
+  M.linen = std({ color: 0xd8d2c4, roughness: 0.9, side: THREE.DoubleSide });
+  M.puddle = std({ color: 0x04060c, roughness: 0.12, metalness: 0.0, envMapIntensity: 2.4 });
+  M.pumpkin = std({ color: 0xd8641c, roughness: 0.6 });
+  M.cabbage = std({ color: 0x4a7a3a, roughness: 0.8 });
+  M.sack = std({ color: 0x7a6a4e, roughness: 0.95 });
   M.grass = new THREE.MeshStandardMaterial({ map: T.grassBlade, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9, color: 0x9ab0a0 });
   M.fern = new THREE.MeshStandardMaterial({ map: T.fern, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9, color: 0x8aa890 });
   for (const k of ['pine', 'leaves', 'leavesDark']) addRim(M[k], 0x3a5cff, 2.2, 0.22);
@@ -244,7 +255,7 @@ export function makeMaterials(T) {
 }
 
 // ---------- registre du monde ----------
-export const W = { colliders: [], surfaces: [], lights: [], glows: [], smokes: [], fires: [], sounds: [], anim: [] };
+export const W = { colliders: [], surfaces: [], lights: [], glows: [], smokes: [], fires: [], sounds: [], anim: [], lamps: [] };
 const CELL = 12, GN = Math.ceil(520 / CELL) + 2;
 const grid = new Map();
 function gridAdd(c, x0, z0, x1, z1) {
@@ -438,6 +449,17 @@ export function house(B, o) {
     const fr = [boxGeo(ww + 0.24, 0.14, 0.14, { baseY: -0.12 }), boxGeo(ww + 0.24, 0.12, 0.12, { baseY: wh }), boxGeo(0.12, wh, 0.12).translate(-ww / 2 - 0.06, 0, 0), boxGeo(0.12, wh, 0.12).translate(ww / 2 + 0.06, 0, 0)];
     fr[0].translate(0, 0, 0.08);
     for (const g of fr) add('beam', g.applyMatrix4(M2));
+    // jardinière fleurie (maisons à colombages)
+    if (!stone && w.wy < 7 && r() < 0.38) {
+      add('wood', boxGeo(ww + 0.34, 0.26, 0.3, { tile: 1, baseY: -0.42 }).translate(0, 0, 0.2).applyMatrix4(M2));
+      const fk = ['flowerA', 'flowerB', 'flowerC'][Math.floor(r() * 3)];
+      const n = 4 + Math.floor(r() * 3);
+      for (let i = 0; i < n; i++) {
+        const fx = -ww / 2 + (i + 0.5) * ww / n, fy = -0.13 + r() * 0.06;
+        add('leavesDark', new THREE.IcosahedronGeometry(0.11, 0).translate(fx, fy - 0.03, 0.22).applyMatrix4(M2));
+        add(fk, new THREE.IcosahedronGeometry(0.065, 0).translate(fx + (r() - 0.5) * 0.1, fy + 0.07, 0.26 + (r() - 0.5) * 0.08).applyMatrix4(M2));
+      }
+    }
     if (w.shutter) {
       for (const sd of [-1, 1]) {
         const sh = boxGeo(ww * 0.55, wh, 0.06, { tile: 1 });
@@ -459,6 +481,13 @@ export function house(B, o) {
   add('iron', boxGeo(0.9, 0.06, 0.04).translate(dx - 0.1, 0.6, D0 / 2 + 0.1));
   add('iron', boxGeo(0.9, 0.06, 0.04).translate(dx - 0.1, 1.7, D0 / 2 + 0.1));
   if (o.lantern !== false && r() < (o.lanternP ?? 0.6)) wallLantern(B, T, dx + 1.1, 2.5, D0 / 2 + 0.05, o.lanternColor || 'warm');
+  for (const sd of [-1, 1]) {
+    if (r() > 0.42) continue;
+    const px = dx + sd * 1.25, pz = D0 / 2 + 0.38, s = 0.8 + r() * 0.5;
+    add('terracotta', cylGeo(0.2 * s, 0.15 * s, 0.38 * s, 8).translate(px, 0, pz));
+    add('leavesDark', new THREE.IcosahedronGeometry(0.27 * s, 0).scale(1, 1.15, 1).translate(px, 0.52 * s, pz));
+    if (r() < 0.6) add(['flowerA', 'flowerB', 'flowerC'][Math.floor(r() * 3)], new THREE.IcosahedronGeometry(0.08 * s, 0).translate(px + 0.1, 0.72 * s, pz + 0.08));
+  }
   // collision (rez-de-chaussée)
   const c = new THREE.Vector3(0, 0, 0).applyMatrix4(T);
   addBox(c.x, c.z, W0 / 2 + 0.1, D0 / 2 + 0.1, o.ry);
@@ -544,6 +573,7 @@ export function lampPost(B, x, y, z, { color = 'warm', h = 3.3, ry = 0, arm = tr
   B.add('iron', coneGeo(0.3, 0.28, 4).rotateY(Math.PI / 4).translate(lx, ly - 0.08, 0), T.clone());
   const v = new THREE.Vector3(lx, ly - 0.3, 0).applyMatrix4(T);
   const col = color === 'blue' ? 0x4f8cff : 0xffa244;
+  W.lamps.push({ x: v.x, y: v.y, z: v.z, gy: y, color });
   addLight(v.x, v.y, v.z, col, color === 'blue' ? 7 : 6.5, 13, color === 'blue' ? 0.05 : 0.2, 1.4);
   addGlow(v.x, y, v.z, 9, col, 0.55);
   addCircle(x, z, 0.3);
