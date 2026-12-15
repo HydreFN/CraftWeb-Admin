@@ -16,7 +16,7 @@ export class Input {
     this.joyKnob = document.getElementById('joyKnob');
 
     const KEYMAP = {
-      Space: 'jump', KeyE: 'interact', Enter: 'interact', KeyF: 'attack', KeyG: 'spell', KeyR: 'potion', KeyC: 'dodge', KeyH: 'photo', KeyV: 'nova',
+      Space: 'jump', KeyE: 'interact', Enter: 'interact', KeyF: 'attack', KeyG: 'spell', KeyR: 'potion', KeyC: 'dodge', KeyH: 'photo', KeyV: 'nova', KeyT: 'view',
       KeyJ: 'journal', KeyM: 'map', KeyI: 'inventory', Escape: 'menu', KeyP: 'menu', Tab: 'journal',
     };
     addEventListener('keydown', (e) => {
@@ -148,7 +148,7 @@ export class Input {
       const prev = this._padPrev || [];
       const btn = (i) => gp.buttons[i] && gp.buttons[i].pressed;
       const edge = (i, a) => { if (btn(i) && !prev[i]) this.actions.add(a); };
-      edge(0, 'jump'); edge(2, 'attack'); edge(3, 'spell'); edge(1, 'interact'); edge(5, 'potion'); edge(9, 'menu'); edge(8, 'journal'); edge(4, 'nova'); edge(6, 'dodge');
+      edge(0, 'jump'); edge(2, 'attack'); edge(3, 'spell'); edge(1, 'interact'); edge(5, 'potion'); edge(9, 'menu'); edge(8, 'journal'); edge(4, 'nova'); edge(6, 'dodge'); edge(11, 'view');
       if (btn(10) || btn(7)) run = true;
       this._padPrev = gp.buttons.map((b) => b.pressed);
       break;

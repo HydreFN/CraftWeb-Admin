@@ -195,7 +195,7 @@ export function buildWorld(scene, M, T, quality = 1) {
         CB.add('glassBlue', boxGeo(0.46, 0.6, 0.46).translate(px, cy + 2.1, z));
         for (const a of [-1, 1]) for (const b of [-1, 1]) CB.add('iron', boxGeo(0.06, 0.64, 0.06).translate(px + a * 0.24, cy + 2.08, z + b * 0.24));
         CB.add('iron', coneGeo(0.42, 0.4, 4).rotateY(Math.PI / 4).translate(px, cy + 2.7, z));
-        addLight(px, cy + 2.4, z, 0x4f86ff, 6, 11, 0.04, 1.3);
+        addLight(px, cy + 2.4, z, 0x4f86ff, 4.2, 10, 0.04, 1.3);
         addGlow(px - s * 1.6, cy, z, 6.5, 0x3b6bff, 0.65);
       }
     }

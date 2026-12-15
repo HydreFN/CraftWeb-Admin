@@ -186,7 +186,7 @@ export function makeMaterials(T) {
   const std = (o) => new THREE.MeshStandardMaterial(o);
   const M = {
     cobble: std({ map: T.cobble.map, normalMap: T.cobble.normalMap, normalScale: v2(1.5), roughness: 0.5, metalness: 0.05, envMapIntensity: 1.3 }),
-    cobbleBlue: std({ map: T.cobbleBlue.map, normalMap: T.cobbleBlue.normalMap, normalScale: v2(1.6), roughness: 0.3, metalness: 0.2, envMapIntensity: 1.8, emissive: 0x0a1a60, emissiveIntensity: 0.5 }),
+    cobbleBlue: std({ map: T.cobbleBlue.map, normalMap: T.cobbleBlue.normalMap, normalScale: v2(1.6), roughness: 0.3, metalness: 0.2, envMapIntensity: 1.2, emissive: 0x0a1a60, emissiveIntensity: 0.12 }),
     stone: std({ map: T.stone.map, normalMap: T.stone.normalMap, normalScale: v2(1.3), roughness: 0.75 }),
     stoneFound: std({ map: T.stone.map, normalMap: T.stone.normalMap, roughness: 0.8, color: 0x8a8a96 }),
     castle: std({ map: T.castle.map, normalMap: T.castle.normalMap, normalScale: v2(1.2), roughness: 0.7, color: 0xb8c4ff }),

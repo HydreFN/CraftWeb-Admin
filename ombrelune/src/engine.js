@@ -10,6 +10,8 @@ import { motes, Pool } from './particles.js';
 import { createPost } from './post.js';
 
 export const FOG = new THREE.Color(0.035, 0.025, 0.12);
+// ambiance « dark fantasy » : peu de lumière d'ambiance, les sources lumineuses font tout
+export const LOOK = { hemi: 0.24, moon: 0.95, env: 0.42, fog: 0.0036 };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 export const QUALITY = [
@@ -39,14 +41,14 @@ export class Engine {
     this.Q = QUALITY[this.q];
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true });
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.0;
+    renderer.toneMappingExposure = 0.9;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = this.Q.shadows;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer = renderer;
     this.prScale = 1;
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(FOG.clone(), 0.0032);
+    this.scene.fog = new THREE.FogExp2(FOG.clone(), LOOK.fog);
     this.scene.background = FOG.clone();
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.3, 2800);
     this.camera.position.set(L.START.x, 8, L.START.z);
@@ -93,9 +95,9 @@ export class Engine {
     await step('Allumage des étoiles…');
 
     // lumières globales
-    const hemi = new THREE.HemisphereLight(0x5058c8, 0x16201a, 0.55);
+    const hemi = new THREE.HemisphereLight(0x5058c8, 0x16201a, LOOK.hemi);
     scene.add(hemi);
-    const moon = new THREE.DirectionalLight(0xa8b4ff, 1.25);
+    const moon = new THREE.DirectionalLight(0xa8b4ff, LOOK.moon);
     moon.position.copy(SKY_DIRS.moon).multiplyScalar(160);
     scene.add(moon, moon.target);
     moon.shadow.mapSize.set(2048, 2048);
@@ -119,7 +121,7 @@ export class Engine {
       es.add(em);
       const rt = pm.fromScene(es, 0.02);
       scene.environment = rt.texture;
-      scene.environmentIntensity = 1.0;
+      scene.environmentIntensity = LOOK.env;
       pm.dispose();
     }
     // réserve de lumières ponctuelles
@@ -154,7 +156,7 @@ export class Engine {
   fitLightPool() {
     while (this.lightPool.length > this.Q.lights) this.scene.remove(this.lightPool.pop());
     while (this.lightPool.length < this.Q.lights) {
-      const pl = new THREE.PointLight(0xffaa55, 0, 12, 1.6);
+      const pl = new THREE.PointLight(0xffaa55, 0, 12, 2.0);
       pl.userData.src = null;
       this.scene.add(pl);
       this.lightPool.push(pl);
@@ -229,7 +231,7 @@ export class Engine {
       free.userData.src = l; used.add(l);
       free.position.set(l.x, l.y, l.z);
       free.color.copy(l.color);
-      free.distance = l.range * 1.6;
+      free.distance = l.range * 1.4;
     }
     for (const pl of pool) {
       const l = pl.userData.src;
@@ -238,8 +240,8 @@ export class Engine {
       if (l.dynamic) pl.color.copy(l.color);
       const fade = Math.min(1, Math.max(0, (edge - l._d) / 6));
       const fl = l.flicker ? 1 - l.flicker * (0.5 + 0.5 * Math.sin(t * 9.1 + l.phase) * Math.sin(t * 5.3 + l.phase * 1.7)) : 1;
-      pl.intensity = l.intensity * 2.2 * fl * fade;
-      pl.distance = l.range * 1.6;
+      pl.intensity = l.intensity * 2.7 * fl * fade;
+      pl.distance = l.range * 1.4;
     }
   }
 

@@ -40,7 +40,7 @@ function newState() {
 export class Game {
   constructor() {
     this.touch = matchMedia('(pointer: coarse)').matches || ('ontouchstart' in window);
-    this.settings = Object.assign({ quality: this.touch ? 1 : 2, sens: 1, invertY: false, vol: { master: 0.8, music: 0.55, sfx: 0.8 } }, store.get(SKEY) || {});
+    this.settings = Object.assign({ quality: this.touch ? 1 : 2, sens: 1, invertY: false, fp: false, vol: { master: 0.8, music: 0.55, sfx: 0.8 } }, store.get(SKEY) || {});
     this.mode = 'loading';
     this.timers = [];
     this.ui = new UI();
@@ -72,6 +72,7 @@ export class Game {
     this.buildBoss();
     this.buildFX();
     this.buildFestival();
+    this.buildViewmodel();
     this.ui.loading(0.97, 'Compilation des sortilèges…');
     try { await E.renderer.compileAsync(this.scene, this.camera); } catch (e) { /* rien */ }
     this.ui.loading(1, 'Prêt');
@@ -117,6 +118,8 @@ export class Game {
     u.bJour.addEventListener('click', () => this.openPanel('journal'));
     u.bMap.addEventListener('click', () => this.openPanel('map'));
     document.getElementById('bPhoto').addEventListener('click', () => this.togglePhoto(true));
+    document.getElementById('bView').addEventListener('click', () => this.setFP(!this.fp));
+    this.setFP(!!this.settings.fp, true);
     document.getElementById('bPhotoExit').addEventListener('click', () => this.togglePhoto(false));
     u.bRevive.addEventListener('click', () => this.revive());
     u.bEnd.addEventListener('click', () => { this.ui.ending(false); this.mode = 'play'; this.audio.setMood('calm'); });
@@ -183,7 +186,7 @@ export class Game {
   buildPlayer() {
     const c = makeNPC('player');
     this.scene.add(c.root);
-    const staffLight = addLight(0, 0, 0, 0x7ac8ff, 2.0, 8, 0, 6);
+    const staffLight = addLight(0, 0, 0, 0x8ac8ff, 1.7, 7.5, 0, 6);
     staffLight.dynamic = true;
     const ember = new THREE.Mesh(new THREE.OctahedronGeometry(0.09), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 1.6, 0.3) }));
     ember.position.set(0.18, 0, 0.1); c.hips.o.add(ember); ember.visible = false;
@@ -244,6 +247,7 @@ export class Game {
       }
     } else {
       if (mag > 0.06) { const l = Math.hypot(dx, dz); tvx = dx / l * speed; tvz = dz / l * speed; P.yaw = angleDamp(P.yaw, Math.atan2(dx, dz), 12, dt); }
+      if (this.fp && this.mode !== 'title') P.yaw = wrapAngle(this.cam.yaw + Math.PI);
       const acc = P.grounded ? 12 : 2.5;
       P.vel.x = damp(P.vel.x, tvx, acc, dt); P.vel.z = damp(P.vel.z, tvz, acc, dt);
     }
@@ -333,7 +337,31 @@ export class Game {
       if (inp.look.dx || inp.look.dy) C.idle = 0; else C.idle += dt;
       if (moving && C.idle > 1.6 && this.touch) C.yaw = angleDamp(C.yaw, P.yaw + Math.PI, 0.8, dt);
     }
-    if (this.bossActive && this.mode === 'play' && C.idle > 1.2) {
+    // zoom au maximum : on passe en vue subjective ; on recule : on en sort
+    if (this.mode === 'play') {
+      if (!this.fp && inp.zoom < 0 && C.dist <= 2.61) { this._zin = (this._zin || 0) - inp.zoom; if (this._zin > 2.5) { this._zin = 0; this.setFP(true); } }
+      else if (inp.zoom >= 0) this._zin = 0;
+      if (this.fp && inp.zoom > 0.6) this.setFP(false);
+    }
+    if (this.fp && this.mode !== 'title' && this.mode !== 'photo') {
+      if (this.dialogCam) { C.yaw = angleDamp(C.yaw, this.dialogCam.yawFP, 4, dt); C.pitch = damp(C.pitch, 0.06, 4, dt); }
+      C.pitch = clamp(C.pitch, -1.2, 1.2);
+      const hs = P.grounded ? Math.min(1, Math.hypot(P.vel.x, P.vel.z) / 4.4) : 0;
+      const baseY = P.inWater ? Math.max(P.pos.y, (this.waterLevel(P.pos.x, P.pos.z) ?? 0) - 0.85) : P.pos.y;
+      const eye = baseY + 1.58 + Math.abs(Math.sin(P.char.phase)) * 0.045 * hs;
+      cam.position.set(P.pos.x, eye, P.pos.z);
+      C.look.set(P.pos.x, eye, P.pos.z);
+      const cp = Math.cos(C.pitch), sp = Math.sin(C.pitch);
+      cam.lookAt(P.pos.x - Math.sin(C.yaw) * cp, eye - sp, P.pos.z - Math.cos(C.yaw) * cp);
+      if (C.shake > 0) {
+        C.shake = Math.max(0, C.shake - dt * 1.6);
+        const s = C.shake * C.shake * 0.12;
+        cam.rotation.x += (Math.random() - 0.5) * s; cam.rotation.y += (Math.random() - 0.5) * s;
+      }
+      P.char.root.visible = false;
+      return;
+    }
+    if (this.bossActive && this.mode === 'play' && C.idle > 1.2 && !this.fp) {
       const cp0 = this.colossus.root.position;
       C.yaw = angleDamp(C.yaw, Math.atan2(P.pos.x - cp0.x, P.pos.z - cp0.z), 1.3, dt);
       C.pitch = damp(C.pitch, 0.05, 1.3, dt);
@@ -537,7 +565,7 @@ export class Game {
     n.c.setAction(n.id === 'lucien' ? 'lute' : 'talk');
     const P = this.player;
     P.yaw = Math.atan2(n.pos.x - P.pos.x, n.pos.z - P.pos.z);
-    this.dialogCam = { yaw: wrapAngle(P.yaw + Math.PI + 0.55) };
+    this.dialogCam = { yaw: wrapAngle(P.yaw + Math.PI + 0.55), yawFP: wrapAngle(P.yaw + Math.PI) };
     const lines = dialogue(n.id, this.S, this);
     this.ui.dialog(NPC_NAMES[n.id] || 'Villageois', lines, {
       onAct: (a) => this.dialogAct(a, n),
@@ -1074,6 +1102,7 @@ export class Game {
     if (target) P.yaw = Math.atan2(target.pos.x - P.pos.x, target.pos.z - P.pos.z);
     P.char.root.rotation.y = P.yaw;
     P.char.setAction(kind === 'fire' ? 'cast2' : 'cast');
+    if (this.vm) this.vm.kick = kind === 'fire' ? 1.3 : 0.8;
     P.char.root.updateMatrixWorld(true);
     P.char.staffTip.getWorldPosition(_v);
     const start = _v.clone();
@@ -1094,6 +1123,7 @@ export class Game {
     if (S.mp < 30) { this.ui.toast('Pas assez de magie.'); return; }
     S.mp -= 30; P.cd3 = 7;
     P.char.setAction('cast2');
+    if (this.vm) this.vm.kick = 1.5;
     const E = this.engine, cx = P.pos.x, cy = P.pos.y, cz = P.pos.z;
     this.novaT = 0.5; this.novaRing.position.set(cx, cy + 0.25, cz); this.novaRing.visible = true;
     E.sparks.burst(cx, cy + 0.5, cz, 54, 11, 0.6, 0.22, 0.35, 0.55, 0.9, { flat: true });
@@ -1803,11 +1833,52 @@ export class Game {
   }
   resetGame() { store.del(GKEY); this.S = newState(); this.calmSky = false; this.applyState(); this.closePanel(); this.ui.toast('Nouvelle partie commencée.'); this.save(); }
 
+  // vue à la première personne
+  setFP(on, silent) {
+    this.fp = on;
+    if (this.settings.fp !== on) { this.settings.fp = on; store.set(SKEY, this.settings); }
+    document.getElementById('bView').classList.toggle('on', on);
+    this.camera.fov = on ? 72 : 62; this.camera.updateProjectionMatrix();
+    if (on) this.cam.pitch = 0.06;
+    else { this.cam.dist = Math.max(this.cam.dist, 3.6); this.cam.pitch = 0.25; this.cam.cur = 1.6; }
+    if (!silent) { this.ui.toast(on ? 'Vue à la <b>première personne</b>' : 'Vue à la <b>troisième personne</b>', 2.5); this.audio.play('ui'); }
+  }
+  buildViewmodel() {
+    const cam = this.camera, vm = new THREE.Group();
+    this.scene.add(cam); // les enfants de la caméra ne sont dessinés que si elle est dans la scène
+    const mk = (geo, mat, order) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = order; m.frustumCulled = false; vm.add(m); return m; };
+    const std = (o) => new THREE.MeshStandardMaterial({ depthTest: false, ...o });
+    const wood = std({ color: 0x5a3a24, roughness: 0.75 }), gold = std({ color: 0xc8a050, roughness: 0.35, metalness: 0.8 });
+    mk(new THREE.CylinderGeometry(0.06, 0.075, 0.34, 10).rotateX(1.25).translate(0.035, -0.25, 0.12), std({ color: 0x2b3566, roughness: 0.9 }), 59);
+    mk(new THREE.CylinderGeometry(0.016, 0.023, 0.95, 8).translate(0, -0.2, 0), wood, 60);
+    mk(new THREE.TorusGeometry(0.034, 0.009, 6, 16).rotateX(Math.PI / 2).translate(0, 0.27, 0), gold, 61);
+    for (let i = 0; i < 3; i++) { const a = i * 2.1; mk(new THREE.ConeGeometry(0.011, 0.09, 5).rotateZ(Math.cos(a) * 0.25).rotateX(Math.sin(a) * 0.25).translate(Math.cos(a) * 0.03, 0.31, Math.sin(a) * 0.03), wood, 61); }
+    const crystal = mk(new THREE.OctahedronGeometry(0.036, 0).scale(1, 1.6, 1).translate(0, 0.36, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 0.85, 1.4), depthTest: false }), 62);
+    mk(new THREE.SphereGeometry(0.052, 12, 9).scale(1.05, 1.25, 0.95).translate(0.004, -0.12, 0.012), std({ color: 0x2a2236, roughness: 0.85 }), 63);
+    vm.position.set(0.31, -0.47, -0.62); vm.rotation.set(-0.12, 0, 0.22);
+    vm.visible = false;
+    cam.add(vm);
+    this.vm = { g: vm, crystal, base: vm.position.clone(), kick: 0 };
+  }
+  updateViewmodel(dt) {
+    const V = this.vm, P = this.player;
+    const show = this.fp && ['play', 'dialog', 'dead', 'panel'].includes(this.mode);
+    V.g.visible = show && !P.blink;
+    if (!show) return;
+    const hs = P.grounded ? Math.min(1, Math.hypot(P.vel.x, P.vel.z) / 4.4) : 0, ph = P.char.phase;
+    V.kick = damp(V.kick, 0, 9, dt);
+    V.g.position.set(V.base.x + Math.cos(ph) * 0.012 * hs, V.base.y + Math.abs(Math.sin(ph)) * 0.016 * hs - V.kick * 0.03, V.base.z + V.kick * 0.09);
+    V.g.rotation.x = -0.12 - V.kick * 0.3;
+    V.crystal.scale.setScalar(1 + V.kick * 0.7);
+  }
+
   // mode photo : interface masquée, monde figé, caméra libre autour du héros
   togglePhoto(on) {
     if (on === (this.mode === 'photo')) return;
     if (on && this.mode !== 'play') return;
     this.mode = on ? 'photo' : 'play';
+    if (on && this.fp) { this._fpPhoto = true; this.setFP(false, true); }
+    else if (!on && this._fpPhoto) { this._fpPhoto = false; this.setFP(true, true); }
     document.body.classList.toggle('photo', on);
     document.getElementById('photoUI').classList.toggle('hide', !on);
     this.input.photo = on;
@@ -1849,6 +1920,7 @@ export class Game {
       } else if (this.mode === 'photo') {
         if (A.has('menu') || A.has('photo') || A.has('interact')) this.togglePhoto(false);
       } else if (this.mode === 'play') {
+        if (A.has('view')) this.setFP(!this.fp);
         if (A.has('photo')) this.togglePhoto(true);
         else if (A.has('menu')) this.openPanel('journal');
         else if (A.has('journal')) this.openPanel('journal');
@@ -1868,6 +1940,7 @@ export class Game {
       if (this.mode !== 'play') this.ui.prompt(null);
       this.updatePlayer(dt, inp);
       this.updateCamera(dt, inp);
+      this.updateViewmodel(dt);
       const sim = this.mode === 'play' || this.mode === 'dead';
       if (sim) { this.updateEnemies(dt); this.updateProjectiles(dt); this.updateBoss(dt); }
       else if (this.mode === 'dialog' || this.mode === 'ending') this.updateBoss(0);

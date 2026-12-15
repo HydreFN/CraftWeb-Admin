@@ -22,8 +22,8 @@ export class UI {
     this.el.bCont.classList.toggle('hide', !hasSave);
     this.el.bNew.textContent = hasSave ? 'Nouvelle partie' : 'Commencer l’aventure';
     this.el.tHint.innerHTML = touch
-      ? 'Pouce gauche : marcher (à fond pour courir) · glisser à droite : regarder · boutons : sorts, esquive, saut, interaction'
-      : 'ZQSD / WASD : marcher · souris : regarder · clic : Trait d’Astre · clic droit : Feu Astral · C : esquive · E : parler · Espace : sauter · Maj : courir';
+      ? 'Pouce gauche : marcher (à fond pour courir) · glisser à droite : regarder · pincer pour zoomer (à fond : vue subjective) · boutons : sorts, esquive, saut, interaction'
+      : 'ZQSD / WASD : marcher · souris : regarder · clic : Trait d’Astre · clic droit : Feu Astral · C : esquive · T : vue subjective · E : parler · Espace : sauter · Maj : courir';
   }
   hideTitle() { this.el.title.classList.add('hide'); }
   hud(on, touch) { this.el.hud.classList.toggle('hide', !on); this.el.touch.classList.toggle('hide', !touch); }
@@ -216,7 +216,7 @@ export class UI {
           <kbd>ZQSD / WASD</kbd><span>Se déplacer (flèches aussi)</span><kbd>Souris</kbd><span>Regarder (cliquez dans le jeu pour capturer la souris, glissez sinon)</span>
           <kbd>Clic gauche / F</kbd><span>Trait d’Astre (vise l’ennemi le plus proche)</span><kbd>Clic droit / G</kbd><span>Feu Astral (une fois appris)</span>
           <kbd>C</kbd><span>Pas d’ombre : un bond magique qui esquive les coups</span><kbd>E</kbd><span>Parler, ramasser, ouvrir</span><kbd>Espace</kbd><span>Sauter</span><kbd>Maj</kbd><span>Courir</span><kbd>R</kbd><span>Boire une potion</span>
-          <kbd>J / M / I</kbd><span>Journal, carte, sac</span><kbd>H</kbd><span>Mode photo (interface masquée)</span><kbd>V</kbd><span>Nova Lunaire (une fois apprise)</span><kbd>Échap</kbd><span>Menu</span><kbd>Manette</kbd><span>Sticks, A saut, X sort, Y feu, B parler, LT esquive, LB nova</span>
+          <kbd>J / M / I</kbd><span>Journal, carte, sac</span><kbd>T</kbd><span>Vue à la première personne / à la troisième personne</span><kbd>H</kbd><span>Mode photo (interface masquée)</span><kbd>V</kbd><span>Nova Lunaire (une fois apprise)</span><kbd>Échap</kbd><span>Menu</span><kbd>Manette</kbd><span>Sticks, A saut, X sort, Y feu, B parler, LT esquive, LB nova, stick droit enfoncé : vue</span>
           <kbd>Tactile</kbd><span>Pouce gauche pour marcher, glisser à droite pour regarder, pincer pour zoomer</span>
         </div>
         <div class="opt" style="border:0;margin-top:12px"><label>Partie</label><button class="btn small" id="oR">Recommencer depuis le début</button></div>
