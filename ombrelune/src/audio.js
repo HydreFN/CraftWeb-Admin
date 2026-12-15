@@ -183,6 +183,10 @@ export class Audio {
       case 'step': this.burst(t, 0.06, o.stone ? 1600 : 700, 0.05 * v, o.stone ? 'bandpass' : 'lowpass'); break;
       case 'jump': this.burst(t, 0.12, 900, 0.06 * v); break;
       case 'anvil': tone('square', 1320 + Math.random() * 80, 0.02, 0.05, { rel: 0.5, filter: 4200, verb: true }); tone('sine', 2640, 0.01, 0.03, { rel: 0.7 }); this.burst(t, 0.05, 3500, 0.08 * v); break;
+      case 'fwLaunch': tone('sine', 500, 0.7, 0.025, { glide: 1900, rel: 0.2 }); this.burst(t, 0.6, 3000, 0.02 * v); break;
+      case 'fwBoom': this.burst(t, 0.9, 220, 0.32 * v, 'lowpass'); for (let i = 0; i < 10; i++) this.burst(t + 0.15 + Math.random() * 0.9, 0.03, 3000 + Math.random() * 3000, 0.04 * v); break;
+      case 'nova': tone('sine', 120, 0.4, 0.4, { glide: 40, rel: 0.5 }); this.burst(t, 0.7, 900, 0.22 * v, 'lowpass'); [1318, 1760, 2637].forEach((f, i) => tone('sine', f, 0.05, 0.05, { at: 0.05 + i * 0.06, rel: 1.4, verb: true })); break;
+      case 'drip': tone('sine', 1500 + Math.random() * 900, 0.01, 0.05, { glide: 500, rel: 0.25, verb: true }); break;
       case 'dash': this.burst(t, 0.28, 2200, 0.09 * v); tone('sine', 1500, 0.02, 0.035, { glide: 400, rel: 0.25, verb: true }); break;
       case 'land': this.burst(t, 0.1, 400, 0.12 * v, 'lowpass'); break;
       case 'bolt': { const g = this.burst(t, 0.3, 1200, 0.08 * v); tone('sine', 900, 0.05, 0.06, { glide: 2400, rel: 0.25, verb: true }); tone('triangle', 1800, 0.03, 0.03, { at: 0.05, rel: 0.4, verb: true }); break; }

@@ -10,7 +10,7 @@ export class UI {
     this.el = {};
     for (const id of ['loading', 'ldTxt', 'ldBar', 'title', 'bNew', 'bCont', 'bOptT', 'bFullT', 'tHint', 'hud', 'hpBar', 'hpTxt', 'mpBar', 'mpTxt', 'xpBar', 'lvl', 'gold', 'shardN',
       'mini', 'region', 'tracker', 'toasts', 'banner', 'boss', 'bossBar', 'prompt', 'touch', 'dmg', 'dlg', 'panel', 'tabs', 'pbody', 'death', 'deathTxt', 'bRevive', 'ending', 'bEnd', 'fade',
-      'bMenu', 'bJour', 'bMap', 'tbInt', 'tbSpell', 'potCnt', 'vign']) this.el[id] = $(id);
+      'bMenu', 'bJour', 'bMap', 'tbInt', 'tbSpell', 'tbNova', 'potCnt', 'vign']) this.el[id] = $(id);
     this.mctx = this.el.mini.getContext('2d');
     this.dlgState = null; this.dns = []; this.bannerT = 0; this.panelOpen = null;
     this.el.dlg.addEventListener('pointerdown', (e) => { if (e.target.tagName !== 'BUTTON') { e.preventDefault(); this.advance(); } });
@@ -35,6 +35,7 @@ export class UI {
     e.xpBar.style.width = Math.min(100, S.xp / (S.lvl * 60) * 100) + '%';
     e.lvl.textContent = S.lvl; e.gold.textContent = S.gold; e.shardN.textContent = S.shards; e.potCnt.textContent = S.potions;
     e.tbSpell.style.opacity = S.spells.astral ? 1 : 0.35;
+    e.tbNova.classList.toggle('hide', !S.spells.nova);
     const low = S.hp / S.maxHp;
     e.vign.style.boxShadow = low < 0.3 ? `inset 0 0 ${80 + (0.3 - low) * 300}px rgba(160,0,20,${0.35 + (0.3 - low)})` : 'none';
   }
@@ -182,6 +183,7 @@ export class UI {
       it('drop', '#7aa8ff', `Éthers bleus × ${S.ethers}`, 'Rend 60 points de magie.', S.ethers ? '<button class="btn small act" data-use="ether">Boire</button>' : '');
       it('bolt', '#bfe3ff', `Bâton de l’Errant +${S.staffLvl}`, `Trait d’Astre : ${Math.round(G.boltDamage())} dégâts.`);
       if (S.spells.astral) it('flame', '#ffb36a', 'Feu Astral', `Explosion de ${Math.round(G.fireDamage())} dégâts. Coûte 18 magie.`);
+      if (S.spells.nova) it('star', '#cfe6ff', 'Nova Lunaire', `Onde de ${Math.round(G.novaDamage())} dégâts autour de vous, qui repousse les ennemis. Coûte 30 magie.`);
       if (S.charmLvl) it('heart', '#ff8fa0', `Talisman de fer +${S.charmLvl}`, 'Vie maximum augmentée.');
       if (S.amulet) it('amulet', '#9fd2ff', 'Amulette d’Astrelune', 'Sorts renforcés de 20 %.');
       if (S.elixir) it('flask', '#9dffb0', 'Élixir de Vitalité', 'Vie maximum +20 (déjà bu).');
@@ -214,7 +216,7 @@ export class UI {
           <kbd>ZQSD / WASD</kbd><span>Se déplacer (flèches aussi)</span><kbd>Souris</kbd><span>Regarder (cliquez dans le jeu pour capturer la souris, glissez sinon)</span>
           <kbd>Clic gauche / F</kbd><span>Trait d’Astre (vise l’ennemi le plus proche)</span><kbd>Clic droit / G</kbd><span>Feu Astral (une fois appris)</span>
           <kbd>C</kbd><span>Pas d’ombre : un bond magique qui esquive les coups</span><kbd>E</kbd><span>Parler, ramasser, ouvrir</span><kbd>Espace</kbd><span>Sauter</span><kbd>Maj</kbd><span>Courir</span><kbd>R</kbd><span>Boire une potion</span>
-          <kbd>J / M / I</kbd><span>Journal, carte, sac</span><kbd>Échap</kbd><span>Menu</span><kbd>Manette</kbd><span>Sticks, A saut, X sort, Y feu, B parler, LT esquive</span>
+          <kbd>J / M / I</kbd><span>Journal, carte, sac</span><kbd>H</kbd><span>Mode photo (interface masquée)</span><kbd>V</kbd><span>Nova Lunaire (une fois apprise)</span><kbd>Échap</kbd><span>Menu</span><kbd>Manette</kbd><span>Sticks, A saut, X sort, Y feu, B parler, LT esquive, LB nova</span>
           <kbd>Tactile</kbd><span>Pouce gauche pour marcher, glisser à droite pour regarder, pincer pour zoomer</span>
         </div>
         <div class="opt" style="border:0;margin-top:12px"><label>Partie</label><button class="btn small" id="oR">Recommencer depuis le début</button></div>

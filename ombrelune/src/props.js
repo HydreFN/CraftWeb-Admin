@@ -289,8 +289,9 @@ export function nearColliders(x, z) {
 export function collide(p, r, y = 0) {
   for (let iter = 0; iter < 2; iter++) {
     const list = nearColliders(p.x, p.z);
+    const cave = y < -60;
     for (const c of list) {
-      if (c.dead || c.t === 'canopy') continue;
+      if (c.dead || c.t === 'canopy' || cave !== !!c.cave) continue;
       if (c.ymax !== undefined && y > c.ymax) continue;
       if (c.ymin !== undefined && y < c.ymin) continue;
       if (c.t === 'c') {
@@ -321,7 +322,7 @@ export function segmentBlocked(ax, az, bx, bz, y) {
   for (let s = 1; s <= steps; s++) {
     const t = s / steps, x = lerp(ax, bx, t), z = lerp(az, bz, t);
     for (const c of nearColliders(x, z)) {
-      if (c.dead || c.low || c.t === 'canopy') continue;
+      if (c.dead || c.low || c.t === 'canopy' || (y < -60) !== !!c.cave) continue;
       if (c.ymax !== undefined && y > c.ymax) continue;
       if (c.ymin !== undefined && y < c.ymin) continue;
       if (c.t === 'c') { if (Math.hypot(x - c.x, z - c.z) < c.r) return t; }

@@ -77,7 +77,8 @@ export class Engine {
     await step('Sculpture des collines et de la gorge…');
     const terrain = buildTerrain(T);
     scene.add(terrain);
-    scene.add(buildRoads(M));
+    this.roads = buildRoads(M);
+    scene.add(this.roads);
     this.terrain = terrain;
     await step('Pavage des rues…');
 

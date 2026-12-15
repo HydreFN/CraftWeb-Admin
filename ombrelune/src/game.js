@@ -6,12 +6,14 @@ import { heightAt, buildMapImage, roadWeightAt } from './terrain.js';
 import { W, collide, surfaceAt, segmentBlocked, addLight, addCircle, mushroomGeos, boxGeo, cylGeo, canopyAt } from './props.js';
 import { initCharMaterials, makeNPC, Chicken, Cat, Shade, Wisp, Colossus, faceTowards } from './characters.js';
 import { Input } from './input.js';
+import { buildCave, CAVE, caveCeiling } from './cave.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
 import { dialogue, QUESTS, NPC_NAMES, SHOP, questObjective, questTarget, bark, tasteLine } from './quests.js';
 import { damp, clamp, lerp, angleDamp, wrapAngle } from './util.js';
 
 const SKEY = 'ombrelune-settings-v1', GKEY = 'ombrelune-save-v1';
+const CAVE_REGION = { id: 'cave', name: 'Grotte des Échos', mood: 'mystic', test: () => false };
 const store = {
   get(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* stockage indisponible */ } },
@@ -23,7 +25,7 @@ const _v = V(), _v2 = V(), _v3 = V();
 const SUBTITLES = {
   village: 'Le village aux mille lanternes', castle: 'Sous le vortex d’étoiles', lighthouse: 'Le phare au bord du monde', gorge: 'La rivière qui brille',
   grove: 'Champignons et sortilèges', ruins: 'Là où rôdent les Ombres', hamlet: 'À l’ombre du Colosse', forest: 'La forêt qui luit',
-  circle: 'Les pierres se souviennent', west: 'Le vent des braises', hills: 'Collines et brumes',
+  circle: 'Les pierres se souviennent', west: 'Le vent des braises', hills: 'Collines et brumes', cave: 'Là où la lune se tait',
 };
 
 function newState() {
@@ -62,11 +64,14 @@ export class Game {
     this.input = new Input(canvas);
     this.input.sens = this.settings.sens; this.input.invertY = this.settings.invertY;
     this.buildPlayer();
+    this.cave = buildCave(this.scene, E.M);
+    E.motes.push(this.cave.worms);
     this.buildNPCs();
     this.buildItems();
     this.buildEnemies();
     this.buildBoss();
     this.buildFX();
+    this.buildFestival();
     this.ui.loading(0.97, 'Compilation des sortilèges…');
     try { await E.renderer.compileAsync(this.scene, this.camera); } catch (e) { /* rien */ }
     this.ui.loading(1, 'Prêt');
@@ -111,6 +116,8 @@ export class Game {
     u.bMenu.addEventListener('click', () => this.openPanel('journal'));
     u.bJour.addEventListener('click', () => this.openPanel('journal'));
     u.bMap.addEventListener('click', () => this.openPanel('map'));
+    document.getElementById('bPhoto').addEventListener('click', () => this.togglePhoto(true));
+    document.getElementById('bPhotoExit').addEventListener('click', () => this.togglePhoto(false));
     u.bRevive.addEventListener('click', () => this.revive());
     u.bEnd.addEventListener('click', () => { this.ui.ending(false); this.mode = 'play'; this.audio.setMood('calm'); });
     this.engine.canvas.addEventListener('click', () => { this.audio.init(); if (this.mode === 'play' && !this.touch) this.input.requestLock(); });
@@ -138,12 +145,13 @@ export class Game {
   // ================= ÉTAT =================
   snapshot() {
     const P = this.player, S = this.S;
-    if (P && !P.onTop) S.pos = [P.pos.x, P.pos.y, P.pos.z];
+    if (P && P.inCave) { const m = this.A.cave; S.pos = [m.x - 4.5, this.groundAt(m.x - 4.5, m.z, 60), m.z]; }
+    else if (P && !P.onTop) S.pos = [P.pos.x, P.pos.y, P.pos.z];
     else if (P && P.onTop) S.pos = [this.A.lhDoor.x, this.A.lhDoor.y + 0.2, this.A.lhDoor.z];
     if (P) { S.yaw = P.yaw; S.camYaw = this.cam.yaw; }
     return JSON.parse(JSON.stringify(S));
   }
-  save() { if (this.S && (this.mode === 'play' || this.mode === 'dialog' || this.mode === 'panel') && !this.bossActive) store.set(GKEY, this.snapshot()); }
+  save() { if (this.S && ['play', 'dialog', 'panel', 'photo'].includes(this.mode) && !this.bossActive) store.set(GKEY, this.snapshot()); }
   recalc() {
     const S = this.S;
     S.maxHp = 100 + 15 * (S.lvl - 1) + 25 * S.charmLvl + (S.elixir ? 20 : 0) + (S.crown ? 40 : 0);
@@ -152,6 +160,7 @@ export class Game {
   }
   applyState() {
     const S = this.S, P = this.player;
+    if (P.inCave) this.setCave(false);
     this.recalc();
     P.pos.set(S.pos[0], S.pos[1], S.pos[2]);
     P.pos.y = Math.max(P.pos.y, this.groundAt(P.pos.x, P.pos.z, P.pos.y + 2));
@@ -188,6 +197,7 @@ export class Game {
     return null;
   }
   groundAt(x, z, y = 1e9) {
+    if (y < -60) return CAVE.y; // couche souterraine (Grotte des Échos)
     let g = heightAt(x, z);
     const s = surfaceAt(x, z, y);
     if (s && s.y > g) g = s.y;
@@ -246,6 +256,10 @@ export class Game {
     }
     P.pos.x = nx; P.pos.z = nz;
     if (!P.onTop) collide(P.pos, 0.38, P.pos.y + 0.6);
+    if (P.inCave) {
+      const dx = P.pos.x - CAVE.x, dz = P.pos.z - CAVE.z, d = Math.hypot(dx, dz) || 1, lim = CAVE.R - 1.3;
+      if (d > lim) { P.pos.x = CAVE.x + dx / d * lim; P.pos.z = CAVE.z + dz / d * lim; }
+    }
     // limites du royaume
     P.pos.x = clamp(P.pos.x, -247, 247); P.pos.z = clamp(P.pos.z, -247, 247);
     const cx = L.coastX(P.pos.z) + 6;
@@ -265,9 +279,9 @@ export class Game {
     } else if (P.grounded && P.vel.y <= 0 && P.pos.y - g < 0.55) { P.pos.y = g; P.vel.y = 0; }
     else P.grounded = false;
     const terr = heightAt(P.pos.x, P.pos.z), wl = this.waterLevel(P.pos.x, P.pos.z);
-    P.inWater = !P.onTop && wl !== null && terr < wl - 0.25 && P.pos.y < wl;
-    if (P.grounded && !P.inWater && !P.onTop) { const sl = heightAt(P.pos.x + 0.5, P.pos.z) - heightAt(P.pos.x - 0.5, P.pos.z); if (Math.abs(sl) < 0.6) P.safe.copy(P.pos); }
-    if (P.pos.y < -12) this.fallen();
+    P.inWater = !P.onTop && !P.inCave && wl !== null && terr < wl - 0.25 && P.pos.y < wl;
+    if (P.grounded && !P.inWater && !P.onTop && !P.inCave) { const sl = heightAt(P.pos.x + 0.5, P.pos.z) - heightAt(P.pos.x - 0.5, P.pos.z); if (Math.abs(sl) < 0.6) P.safe.copy(P.pos); }
+    if (P.pos.y < -12 && !P.inCave) this.fallen();
     // animation
     const hs = Math.hypot(P.vel.x, P.vel.z);
     P.speed = hs;
@@ -293,7 +307,7 @@ export class Game {
     P.lastHit += dt;
     S.mp = Math.min(S.maxMp, S.mp + dt * 5);
     if (P.lastHit > 6) S.hp = Math.min(S.maxHp, S.hp + dt * (this.bossActive ? 1 : 2.5));
-    P.cd -= dt; P.cd2 -= dt; P.inv -= dt;
+    P.cd -= dt; P.cd2 -= dt; P.cd3 = (P.cd3 || 0) - dt; P.inv -= dt;
   }
 
   async fallen() {
@@ -311,9 +325,10 @@ export class Game {
   // ================= CAMÉRA =================
   updateCamera(dt, inp) {
     const C = this.cam, P = this.player, cam = this.camera;
-    if (this.mode === 'play' || this.mode === 'dialog') {
-      C.yaw -= inp.look.dx * 0.0042; C.pitch = clamp(C.pitch + inp.look.dy * 0.0032, -0.35, 1.25);
-      C.dist = clamp(C.dist + inp.zoom * 0.6, 2.6, 11);
+    if (this.mode === 'play' || this.mode === 'dialog' || this.mode === 'photo') {
+      const ph = this.mode === 'photo';
+      C.yaw -= inp.look.dx * 0.0042; C.pitch = clamp(C.pitch + inp.look.dy * 0.0032, ph ? -0.3 : -0.35, ph ? 1.45 : 1.25);
+      C.dist = clamp(C.dist + inp.zoom * (ph ? 1.2 : 0.6), 2.6, ph ? 30 : 11);
       const moving = Math.hypot(P.vel.x, P.vel.z) > 1.5;
       if (inp.look.dx || inp.look.dy) C.idle = 0; else C.idle += dt;
       if (moving && C.idle > 1.6 && this.touch) C.yaw = angleDamp(C.yaw, P.yaw + Math.PI, 0.8, dt);
@@ -340,7 +355,8 @@ export class Game {
       if (t < 1) want = Math.max(1.2, want * t - 0.35);
       for (let i = 1; i <= 6; i++) {
         const k = i / 6, x = C.look.x + dir.x * want * k, z = C.look.z + dir.z * want * k, y = C.look.y + dir.y * want * k;
-        if (heightAt(x, z) > y - 0.3) { want = Math.max(1.2, want * (k - 0.17)); break; }
+        const blocked = P.inCave ? y > caveCeiling(x, z) - 0.7 || Math.hypot(x - CAVE.x, z - CAVE.z) > CAVE.R - 0.6 : heightAt(x, z) > y - 0.3;
+        if (blocked) { want = Math.max(1.2, want * (k - 0.17)); break; }
       }
     }
     // feuillage : la caméra ne rentre pas dans les arbres
@@ -351,7 +367,7 @@ export class Game {
     C.cur = want < C.cur ? damp(C.cur, want, 20, dt) : damp(C.cur, want, 3, dt);
     P.char.root.visible = this.mode !== 'title' && C.cur > 1.5 && !P.blink;
     cam.position.copy(C.look).addScaledVector(dir, C.cur);
-    const gy = heightAt(cam.position.x, cam.position.z) + 0.35;
+    const gy = (P.inCave ? CAVE.y : heightAt(cam.position.x, cam.position.z)) + 0.35;
     if (cam.position.y < gy && !P.onTop) cam.position.y = gy;
     cam.lookAt(C.look);
     // combat du Colosse : le cadrage remonte vers son visage quand on lui fait face
@@ -448,7 +464,8 @@ export class Game {
           n.pos.y = this.groundAt(n.pos.x, n.pos.z);
         }
       }
-      // villageois : un salut de la main au passage
+      // villageois : un salut de la main au passage (et des acclamations après la victoire)
+      if (n.path && this.S && this.S.boss === 'dead' && !n.talking && d < 45 && c.action === 'idle' && Math.random() < dt * 0.12) c.setAction('cheer');
       if (n.path) {
         if (d < 5 && !n.waved && !n.talking) { n.waved = true; c.setAction('wave'); n.waveT = 1.8; }
         if (d > 14) n.waved = false;
@@ -644,9 +661,10 @@ export class Game {
       });
     });
     // coffres
-    const chestDefs = [[A.cave.x - 2, A.cave.z, 45, 1, 0], [-131, 4, 35, 0, 1], [-118, 186, 50, 1, 1], [188, 36, 30, 1, 0], [-31, -99, 35, 0, 1], [L.GORGE.w0 + 8, L.riverZ(L.GORGE.w0 + 8) - 8, 40, 1, 0], [55, 200, 30, 1, 0], [0, -163, 120, 2, 2]];
-    chestDefs.forEach(([x, z, gold, pots, eth], i) => {
-      const y = i === 7 ? 14 : this.groundAt(x, z);
+    const chestDefs = [[A.cave.x - 7, A.cave.z + 5.8, 45, 1, 0], [-131, 4, 35, 0, 1], [-118, 186, 50, 1, 1], [188, 36, 30, 1, 0], [-31, -99, 35, 0, 1], [L.GORGE.w0 + 8, L.riverZ(L.GORGE.w0 + 8) - 8, 40, 1, 0], [55, 200, 30, 1, 0], [0, -163, 120, 2, 2],
+      ...this.cave.chestSpots.map(([x, z]) => [x, z, 70, 1, 2, CAVE.y])];
+    chestDefs.forEach(([x, z, gold, pots, eth, fy], i) => {
+      const y = fy ?? (i === 7 ? 14 : this.groundAt(x, z));
       const g = new THREE.Group();
       const body = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.55, 0.66).translate(0, 0.275, 0), M.wood);
       const lid = new THREE.Group(); lid.position.set(0, 0.55, -0.33);
@@ -656,8 +674,9 @@ export class Game {
       const p = V(x, y, z); g.position.copy(p);
       g.rotation.y = Math.atan2(-x, -z) + (i === 7 ? Math.PI : 0);
       if (i === 7) g.rotation.y = 0;
+      if (fy !== undefined) g.rotation.y = Math.atan2(CAVE.x - x, CAVE.z - z);
       this.scene.add(g);
-      addCircle(x, z, 0.55, { ymax: y + 0.9 });
+      addCircle(x, z, 0.55, { ymax: y + 0.9, cave: y < -60 });
       const crown = i === 7;
       add({
         id: 'chest' + i, obj: g, pos: p, r: 2.2, lid, label: crown ? 'Ouvrir le coffre royal' : 'Ouvrir le coffre', chest: true,
@@ -673,6 +692,17 @@ export class Game {
         },
       });
     });
+    // Grotte des Échos : entrée, sortie, grimoire
+    {
+      const m = A.cave, C = this.cave;
+      add({ id: 'caveIn', pos: V(m.x - 0.5, m.y, m.z), r: 4.6, keep: true, label: 'Entrer dans la grotte', visible: () => !this.player.inCave, use: () => { this.enterCave(true); return false; } });
+      add({ id: 'caveOut', pos: C.exit.clone(), r: 3.4, keep: true, label: 'Sortir de la grotte', visible: () => !!this.player.inCave, use: () => { this.enterCave(false); return false; } });
+      add({
+        id: 'grimoire', pos: C.altar.clone().setY(CAVE.y + 1.2), r: 3.2, keep: true,
+        label: () => (this.S.spells.nova ? 'Relire le Grimoire des Échos' : 'Lire le Grimoire des Échos'),
+        visible: () => !!this.player.inCave, use: () => { this.readGrimoire(); return false; },
+      });
+    }
     // phare : porte + lanterne
     add({ id: 'lhDoor', pos: A.lhDoor, r: 2.6, label: 'Monter au sommet du phare', visible: () => true, keep: true, use: () => { this.climbLighthouse(true); return false; } });
     add({
@@ -825,6 +855,62 @@ export class Game {
     }
   }
 
+  async enterCave(inside) {
+    if (this._caveBusy) return;
+    this._caveBusy = true;
+    await this.ui.fade(true);
+    const P = this.player, C = this.cave;
+    this.setCave(inside);
+    if (inside) { P.pos.copy(C.entry); P.yaw = Math.PI / 2; this.cam.yaw = -Math.PI / 2; this.audio.play('drip'); }
+    else { const m = this.A.cave; P.pos.set(m.x - 4.5, 0, m.z); P.pos.y = this.groundAt(P.pos.x, P.pos.z, 60); P.yaw = -Math.PI / 2; this.cam.yaw = Math.PI / 2; }
+    P.vel.set(0, 0, 0); P.safe.copy(P.pos); this.cam.pitch = 0.22;
+    this.cam.look.set(P.pos.x, P.pos.y + 1.55, P.pos.z); this.cam.cur = this.cam.dist;
+    this._regT = 0; this.region = null;
+    this.ui.fade(false);
+    this._caveBusy = false;
+    this.save();
+  }
+  setCave(on) {
+    const E = this.engine, P = this.player;
+    P.inCave = on;
+    this.cave.group.visible = on;
+    for (const l of this.cave.lights) l.on = on;
+    for (const o of [E.terrain, this.world.root, E.water.group, E.sky.mesh, E.roads]) if (o) o.visible = !on;
+    if (!this._lightBase) this._lightBase = { moon: E.moon.intensity, hemi: E.hemi.intensity, env: E.scene.environmentIntensity, fog: E.scene.fog.density };
+    const b = this._lightBase;
+    E.moon.intensity = on ? b.moon * 0.12 : b.moon;
+    E.hemi.intensity = on ? b.hemi * 0.8 : b.hemi;
+    E.scene.environmentIntensity = on ? 0.35 : b.env;
+    E.scene.fog.density = on ? 0.01 : b.fog;
+    E._sorted = null;
+  }
+  readGrimoire() {
+    const S = this.S;
+    if (S.spells.nova) { this.ui.toast('« Quand la lune se tait, sa lumière éclate. » — Grimoire des Échos', 5); return; }
+    this.mode = 'dialog';
+    this.input.releaseLock();
+    this.ui.dialog('Grimoire des Échos', [
+      { t: '« Ici dormait la lumière que la lune n’osait plus porter. »' },
+      { t: '« Que celui qui lit ces lignes la libère : qu’elle jaillisse autour de lui, et que les Ombres reculent. »' },
+      { t: 'Une onde d’argent vous traverse… Vous avez appris la Nova Lunaire !', act: 'nova' },
+    ], {
+      onAct: () => {
+        S.spells.nova = true;
+        const b = this.cave.book.position;
+        this.engine.sparks.burst(b.x, b.y, b.z, 90, 4, 1.6, 0.4, 0.6, 0.85, 1, { up: 1 });
+        this.audio.play('levelup'); this.engine.post.grade.uFlash.value = 0.35;
+        this.gainXP(80); this.ui.stats(S);
+      },
+      onBlip: () => this.audio.play('talk'),
+      onEnd: () => {
+        if (this.mode === 'dialog') this.mode = 'play';
+        this.ui.banner('Nova Lunaire', 'Une onde de lune qui repousse les ennemis');
+        this.tip('nova', { touch: 'Touchez le nouveau bouton étoile pour lancer la Nova Lunaire autour de vous.', kbm: 'Appuyez sur V pour lancer la Nova Lunaire autour de vous.', pad: 'Bouton LB : Nova Lunaire autour de vous.' });
+        this.save();
+      },
+    });
+  }
+
   async climbLighthouse(up) {
     await this.ui.fade(true);
     const P = this.player, T = this.A.lhTop, D = this.A.lhDoor;
@@ -912,6 +998,9 @@ export class Game {
       const g = new THREE.Group(); g.add(ring, disc); g.visible = false; this.scene.add(g);
       this.rings.push({ g, ring, disc, t: 0, dur: 1, active: false });
     }
+    // onde de la Nova Lunaire
+    this.novaRing = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 0.6, 1.25), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }));
+    this.novaRing.visible = false; this.novaT = 0; this.scene.add(this.novaRing);
     // éclair
     const lg = new THREE.CylinderGeometry(0.12, 0.2, 60, 6, 14, true); lg.translate(0, 30, 0);
     const P = lg.attributes.position;
@@ -935,6 +1024,12 @@ export class Game {
     return R;
   }
   updateRings(dt) {
+    if (this.novaT > 0) {
+      this.novaT -= dt;
+      const k = 1 - Math.max(0, this.novaT) / 0.5;
+      this.novaRing.scale.setScalar(0.5 + k * 7.5); this.novaRing.material.opacity = Math.max(0, 1 - k);
+      if (this.novaT <= 0) this.novaRing.visible = false;
+    }
     for (const R of this.rings) {
       if (!R.active) continue;
       R.t += dt;
@@ -992,6 +1087,35 @@ export class Game {
     this.projs.push({ kind, pos: start, vel, target, sp, light, life: 2.2, dmg: kind === 'fire' ? this.fireDamage() : this.boltDamage(), friendly: true });
     this.audio.play(kind === 'fire' ? 'fire' : 'bolt');
   }
+  novaDamage() { return this.fireDamage() * 0.9; }
+  castNova() {
+    const P = this.player, S = this.S;
+    if (!S.spells.nova || P.cd3 > 0) return;
+    if (S.mp < 30) { this.ui.toast('Pas assez de magie.'); return; }
+    S.mp -= 30; P.cd3 = 7;
+    P.char.setAction('cast2');
+    const E = this.engine, cx = P.pos.x, cy = P.pos.y, cz = P.pos.z;
+    this.novaT = 0.5; this.novaRing.position.set(cx, cy + 0.25, cz); this.novaRing.visible = true;
+    E.sparks.burst(cx, cy + 0.5, cz, 54, 11, 0.6, 0.22, 0.35, 0.55, 0.9, { flat: true });
+    E.sparks.burst(cx, cy + 1, cz, 18, 2.5, 0.9, 0.25, 0.6, 0.7, 0.9, { up: 1.6 });
+    this.cam.shake = Math.max(this.cam.shake, 0.45);
+    E.post.grade.uFlash.value = Math.max(E.post.grade.uFlash.value, 0.07);
+    this.audio.play('nova');
+    const dmg = this.novaDamage();
+    for (const t of this.targets()) {
+      const dx = t.pos.x - cx, dz = t.pos.z - cz, d = Math.hypot(dx, dz);
+      if (d > 7.5 + t.r || Math.abs(t.pos.y - cy) > (t.crystal ? 14 : 6)) continue;
+      const n = Math.round(dmg * clamp(1.15 - d / 9, 0.5, 1) * (0.9 + Math.random() * 0.2));
+      if (t.crystal) { this.hitCrystal(t.crystal, n); continue; }
+      const e = t.ent;
+      this.hitEnemy(e, n, null);
+      if (e.alive) {
+        if (!e.elite) { const l = d || 1, k = 3.5 * Math.max(0, 1 - d / 9); e.pos.x += dx / l * k; e.pos.z += dz / l * k; }
+        e.state = 'chase'; e.cd = 1.6;
+      }
+    }
+    this.ui.stats(S);
+  }
   enemyShoot(e) {
     const P = this.player;
     const start = e.aim.clone();
@@ -1022,7 +1146,7 @@ export class Game {
       else if (p.kind === 'bolt') E.sparks.emit(p.pos.x, p.pos.y, p.pos.z, 0, 0, 0, 0.3, 0.3, 0.5, 0.8, 1, { grow: -0.6 });
       else E.sparks.emit(p.pos.x, p.pos.y, p.pos.z, 0, 0.2, 0, 0.5, 0.35, 0.4, 1, 0.6, { grow: -0.5 });
       let hit = false;
-      const ground = heightAt(p.pos.x, p.pos.z);
+      const ground = p.pos.y < -60 ? CAVE.y : heightAt(p.pos.x, p.pos.z);
       if (p.friendly) {
         for (const t of this.targets()) {
           if (p.pos.distanceTo(t.pos) < t.r + (p.kind === 'fire' ? 0.4 : 0.2)) { hit = true; break; }
@@ -1079,6 +1203,7 @@ export class Game {
     this.engine.post.grade.uHurt.value = 0.7;
     const s = this.screen(_v2.set(P.pos.x, P.pos.y + 2, P.pos.z)); if (s) this.ui.dmg(s.x, s.y, '-' + Math.round(n), 'bad');
     if (S.hp <= 0) { S.hp = 0; this.die(); }
+    else if (S.hp < S.maxHp * 0.45 && S.potions > 0) this.tip('potion', { touch: 'Vie basse : touchez la fiole pour boire une potion de soin.', kbm: 'Vie basse : appuyez sur R pour boire une potion de soin.', pad: 'Vie basse : bouton RB pour boire une potion de soin.' });
     this.ui.stats(S);
   }
   die() {
@@ -1095,6 +1220,7 @@ export class Game {
     let best = spots[0], bd = 1e9;
     for (const s of spots) { const d = s.distanceTo(P.pos); if (d < bd) { bd = d; best = s; } }
     if (this.bossActive) { best = A.aldric.clone().add(V(2, 0, 2)); this.resetBoss(false); }
+    if (P.inCave) { this.setCave(false); best = A.cave.clone().add(V(-4.5, 0, 0)); }
     P.pos.copy(best); P.pos.y = this.groundAt(best.x, best.z, best.y + 2); P.vel.set(0, 0, 0); P.onTop = false;
     S.hp = S.maxHp; S.mp = S.maxMp;
     S.gold = Math.floor(S.gold * 0.9);
@@ -1102,6 +1228,14 @@ export class Game {
     this.mode = 'play';
     this.ui.stats(S);
     this.ui.fade(false);
+  }
+  // astuce affichée une seule fois, selon l'appareil utilisé
+  tip(id, t) {
+    const f = this.S.flags.tips || (this.S.flags.tips = {});
+    if (f[id]) return;
+    f[id] = 1;
+    const dev = this.input.lastDevice === 'pad' ? 'pad' : this.touch && this.input.lastDevice !== 'kbm' ? 'touch' : 'kbm';
+    this.ui.toast(`<b>Astuce</b> · ${t[dev]}`, 8);
   }
   gainXP(n) {
     const S = this.S;
@@ -1161,11 +1295,12 @@ export class Game {
       { kind: 'wisp', c: V(-130, 0, L.riverZ(-130)), r: 18, n: 2, every: 50 },
       { kind: 'shade', c: V(-92, 0, 2), r: 14, n: 2, every: 50 },
       { kind: 'wisp', c: V(110, 0, -20), r: 18, n: 2, every: 60 },
+      { kind: 'wisp', c: V(CAVE.x + 2, CAVE.y, CAVE.z), r: 11, n: 3, every: 70, color: 0xa47aff },
     ];
     for (const sp of this.spawns) for (let i = 0; i < sp.n; i++) this.enemies.push(this.makeEnemy(sp.kind, sp));
   }
   makeEnemy(kind, sp, elite = false) {
-    const o = kind === 'shade' ? new Shade(elite) : new Wisp(kind === 'wisp' ? 0x6affd0 : 0x9a7aff);
+    const o = kind === 'shade' ? new Shade(elite) : new Wisp(sp.color || 0x6affd0);
     this.scene.add(o.root);
     const e = { kind, o, sp, elite, alive: false, active: false, pos: o.root.position, aim: V(), r: kind === 'shade' ? (elite ? 1.3 : 0.85) : 0.6, hp: 0, max: 0, state: 'idle', t: 0, cd: 0, respawn: Math.random() * 2, home: V(), wander: V(), hitT: 0 };
     o.root.visible = false;
@@ -1178,7 +1313,8 @@ export class Game {
       const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * sp.r;
       const x = sp.c.x + Math.cos(a) * r, z = sp.c.z + Math.sin(a) * r;
       if (!force && Math.hypot(x - P.x, z - P.z) < 15) continue;
-      e.home.set(x, 0, z); collide(e.home, 0.9, this.groundAt(x, z) + 0.6); e.home.y = this.groundAt(e.home.x, e.home.z);
+      const ly = sp.c.y + 2;
+      e.home.set(x, 0, z); collide(e.home, 0.9, this.groundAt(x, z, ly) + 0.6); e.home.y = this.groundAt(e.home.x, e.home.z, ly);
       e.pos.copy(e.home); e.wander.copy(e.home);
       const lv = 1 + (this.S.lvl - 1) * 0.18;
       e.max = Math.round((e.kind === 'shade' ? (e.elite ? 260 : 42) : 28) * lv); e.hp = e.max;
@@ -1246,14 +1382,17 @@ export class Game {
       }
       e.o.root.visible = e.active;
       if (!e.active) continue;
-      const ground = this.groundAt(e.pos.x, e.pos.z);
+      const ground = this.groundAt(e.pos.x, e.pos.z, e.pos.y + 2);
       const toP = _v.set(P.pos.x - e.pos.x, 0, P.pos.z - e.pos.z), dl = toP.length();
       let attacking = false;
       if (sim && this.mode !== 'dead') {
         e.t -= dt; e.cd -= dt;
         const homeD = e.pos.distanceTo(e.home);
         if (e.state === 'idle') {
-          if (dl < (e.kind === 'wisp' ? 20 : 15) && !P.onTop) { e.state = 'chase'; if (e.kind === 'shade') this.audio.play('shade', { vol: 0.6 }); }
+          if (dl < (e.kind === 'wisp' ? 20 : 15) && !P.onTop) {
+            e.state = 'chase'; if (e.kind === 'shade') this.audio.play('shade', { vol: 0.6 });
+            this.tip('attack', { touch: 'Touchez le gros bouton éclair pour lancer un Trait d’Astre : il vise tout seul.', kbm: 'Clic gauche ou F : Trait d’Astre. Il vise tout seul l’ennemi le plus proche.', pad: 'Bouton X : Trait d’Astre. Il vise tout seul l’ennemi le plus proche.' });
+          }
           if (e.t <= 0) { e.t = 2 + Math.random() * 3; const a = Math.random() * 6.28; e.wander.set(e.home.x + Math.cos(a) * 5, 0, e.home.z + Math.sin(a) * 5); }
           const wx = e.wander.x - e.pos.x, wz = e.wander.z - e.pos.z, wl = Math.hypot(wx, wz);
           if (wl > 0.5) { e.pos.x += wx / wl * 1.0 * dt; e.pos.z += wz / wl * 1.0 * dt; faceTowards(e.o.root, Math.atan2(wx, wz), dt, 3); }
@@ -1262,7 +1401,10 @@ export class Game {
           else if (e.kind === 'shade') {
             faceTowards(e.o.root, Math.atan2(toP.x, toP.z), dt, 8);
             if (dl > 1.7) { const sp = e.elite ? 3.9 : 3.3; e.pos.x += toP.x / dl * sp * dt; e.pos.z += toP.z / dl * sp * dt; }
-            else if (e.cd <= 0) { e.state = 'windup'; e.t = e.elite ? 0.65 : 0.55; }
+            else if (e.cd <= 0) {
+              e.state = 'windup'; e.t = e.elite ? 0.65 : 0.55;
+              this.tip('dodge', { touch: 'L’Ombre va frapper : touchez le bouton » pour esquiver !', kbm: 'L’Ombre va frapper : appuyez sur C pour esquiver !', pad: 'L’Ombre va frapper : gâchette LT pour esquiver !' });
+            }
           } else {
             faceTowards(e.o.root, Math.atan2(toP.x, toP.z), dt, 6);
             const want = dl > 12 ? 1 : dl < 6 ? -1 : 0;
@@ -1288,7 +1430,7 @@ export class Game {
         }
         collide(e.pos, e.r * 0.6, ground + 0.6);
       }
-      e.pos.y = damp(e.pos.y, this.groundAt(e.pos.x, e.pos.z) + (e.kind === 'wisp' ? 2.2 + Math.sin(this.engine.time * 2 + e.home.z) * 0.4 : 0), 8, dt);
+      e.pos.y = damp(e.pos.y, this.groundAt(e.pos.x, e.pos.z, e.pos.y + 2) + (e.kind === 'wisp' ? 2.2 + Math.sin(this.engine.time * 2 + e.home.z) * 0.4 : 0), 8, dt);
       e.o.update(dt, attacking);
       if (e.kind === 'shade' && d < 45 && Math.random() < dt * (e.elite ? 16 : 9)) {
         const sc = e.elite ? 1.6 : 1;
@@ -1369,7 +1511,7 @@ export class Game {
     const P = this.player, cp = col.root.position;
     this.cam.yaw = Math.atan2(P.pos.x - cp.x, P.pos.z - cp.z); this.cam.pitch = 0.05; this.cam.idle = 2;
     for (let i = 0; i < 6; i++) this.after(i * 0.5, () => { if (this.bossActive) { this.cam.shake = 1; this.dust(this.colossus.root.position, 14, 10); } });
-    this.after(3.6, () => { if (!this.bossActive) return; col.state = 'fight'; this.cutscene = false; this.ui.boss(true, 1); this.ui.toast('Visez les <b>cristaux bleus</b> : sur son front et sur ses mains !', 6); });
+    this.after(3.6, () => { if (!this.bossActive) return; col.state = 'fight'; this.cutscene = false; this.ui.boss(true, 1); this.ui.toast('Visez les <b>cristaux bleus</b> : sur son front et sur ses mains ! Esquivez ses mains et ses éclairs.', 7); });
   }
   dust(p, n, r) {
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, rr = Math.random() * r; this.engine.smoke.emit(p.x + Math.cos(a) * rr, this.groundAt(p.x + Math.cos(a) * rr, p.z + Math.sin(a) * rr) + 0.5, p.z + Math.sin(a) * rr, 0, 1.5 + Math.random(), 0, 2.5, 2.2, 0.32, 0.3, 0.38, { grow: 2.5, alpha: 0.8, drag: 0.6 }); }
@@ -1492,21 +1634,95 @@ export class Game {
     }
   }
 
+  // ================= FÊTE DE LA VICTOIRE =================
+  buildFestival() {
+    // lanternes célestes : un seul nuage de points animé dans le shader
+    const N = 110, pos = new Float32Array(N * 3), ph = new Float32Array(N);
+    for (let i = 0; i < N; i++) { pos[i * 3] = -48 + Math.random() * 96; pos[i * 3 + 1] = L.VILLAGE_Y + 1.5; pos[i * 3 + 2] = -75 + Math.random() * 120; ph[i] = Math.random(); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('phase', new THREE.BufferAttribute(ph, 1));
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uScale: { value: 600 }, uOn: { value: 0 } },
+      vertexShader: `attribute float phase; uniform float uTime, uScale, uOn; varying float vA, vF;
+        void main(){
+          float k = fract(uTime * 0.012 + phase);
+          vec3 p = position; p.y += k * 100.0;
+          p.x += sin(uTime * 0.4 + phase * 20.0) * 2.5 * k; p.z += cos(uTime * 0.33 + phase * 13.0) * 2.5 * k;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+          vF = 0.8 + 0.2 * sin(uTime * 7.0 + phase * 50.0);
+          vA = uOn * smoothstep(0.0, 0.05, k) * (1.0 - smoothstep(0.7, 1.0, k));
+          gl_PointSize = clamp(2.1 * uScale / max(-mv.z, 1.0), 0.0, 64.0);
+        }`,
+      fragmentShader: `varying float vA, vF;
+        void main(){
+          vec2 q = gl_PointCoord - 0.5;
+          float body = smoothstep(0.24, 0.16, max(abs(q.x) * 1.3, abs(q.y + 0.04)));
+          float glow = smoothstep(0.5, 0.0, length(q));
+          vec3 c = vec3(1.0, 0.6, 0.22) * (body * 1.7 + glow * glow * 1.1) * vF;
+          gl_FragColor = vec4(c, (body + glow * 0.5) * vA);
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    const pts = new THREE.Points(g, mat); pts.frustumCulled = false; pts.visible = false; pts.renderOrder = 6;
+    this.scene.add(pts);
+    this.fest = { pts, mat, fwT: 1.5 };
+    this.rockets = [];
+  }
+  launchFirework() {
+    // au-dessus de la citadelle (visible au bout de la grand-rue) ou du village, assez bas pour être vus du sol
+    const castle = Math.random() < 0.6;
+    const x = castle ? -40 + Math.random() * 80 : -40 + Math.random() * 80, z = castle ? -200 + Math.random() * 80 : -70 + Math.random() * 70;
+    const cols = [[1, 0.72, 0.28], [0.45, 0.72, 1], [1, 0.42, 0.78], [0.5, 1, 0.62], [0.8, 0.55, 1]];
+    this.rockets.push({ x, z, y: castle ? 16 : L.VILLAGE_Y + 2, y1: castle ? 46 + Math.random() * 22 : 30 + Math.random() * 16, vy: 34, col: cols[Math.floor(Math.random() * cols.length)], col2: cols[Math.floor(Math.random() * cols.length)] });
+    const d = Math.hypot(x - this.player.pos.x, z - this.player.pos.z);
+    if (d < 160) this.audio.play('fwLaunch', { vol: Math.max(0.15, 1 - d / 160) });
+  }
+  updateFestival(dt) {
+    const F = this.fest, u = F.mat.uniforms, on = !!(this.S && this.S.boss === 'dead');
+    u.uOn.value = damp(u.uOn.value, on ? 1 : 0, 0.6, dt);
+    u.uTime.value = this.engine.time;
+    u.uScale.value = (this.engine.viewH || 720) / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
+    F.pts.visible = u.uOn.value > 0.01;
+    const E = this.engine, P = this.player.pos;
+    for (let i = this.rockets.length - 1; i >= 0; i--) {
+      const r = this.rockets[i];
+      r.y += r.vy * dt; r.vy *= 1 - dt * 0.4;
+      E.sparks.emit(r.x + (Math.random() - 0.5) * 0.3, r.y, r.z + (Math.random() - 0.5) * 0.3, 0, -2, 0, 0.6, 0.5, 1, 0.7, 0.35, { grav: 2 });
+      if (r.y >= r.y1 || r.vy < 6) {
+        const [a, b, c] = r.col, [a2, b2, c2] = r.col2;
+        E.sparks.burst(r.x, r.y, r.z, 110, 16, 2.4, 1.3, a, b, c, { grav: 3.5, drag: 0.9 });
+        E.sparks.burst(r.x, r.y, r.z, 50, 8, 1.8, 0.9, a2, b2, c2, { grav: 2.5, drag: 0.6 });
+        const d = Math.hypot(r.x - P.x, r.z - P.z);
+        if (d < 200) this.audio.play('fwBoom', { vol: Math.max(0.12, 1 - d / 200) });
+        this.engine.flash = Math.max(this.engine.flash, 0.12);
+        this.rockets.splice(i, 1);
+      }
+    }
+    if (!on || this.mode === 'title' || Math.hypot(P.x, P.z + 30) > 190) return;
+    F.fwT -= dt;
+    if (F.fwT <= 0) { F.fwT = 1.4 + Math.random() * 2.4; this.launchFirework(); }
+  }
+
   // ================= MONDE : régions, ambiance =================
   updateRegion(dt) {
     this._regT = (this._regT || 0) - dt;
     if (this._regT > 0) return;
     this._regT = 0.5;
     const P = this.player.pos, S = this.S;
-    const r = L.REGIONS.find((g) => g.test(P.x, P.z));
+    const r = this.player.inCave ? CAVE_REGION : L.REGIONS.find((g) => g.test(P.x, P.z));
     if (r && r !== this.region) {
       this.region = r;
       this.ui.region(r.name);
       if (!S.seen[r.id] && this.mode === 'play') { S.seen[r.id] = true; this.ui.banner(r.name, SUBTITLES[r.id] || ''); }
       if (!this.bossActive && this.mode !== 'ending' && !this.calmSky) this.audio.setMood(r.mood);
-      else if (this.calmSky && !this.bossActive) this.audio.setMood(r.mood === 'dark' ? 'mystic' : r.mood);
+      else if (this.calmSky && !this.bossActive) this.audio.setMood(r.id === 'village' ? 'victory' : r.mood === 'dark' ? 'mystic' : r.mood);
     }
     // ambiances sonores
+    if (this.player.inCave) {
+      this.audio.setEnv({ water: 0.22, sea: 0, crickets: 0, fire: 0, wind: 0.08 });
+      if (Math.random() < 0.45) this.audio.play('drip', { vol: 0.5 + Math.random() * 0.5 });
+      return;
+    }
     const rz = L.riverZ(P.x), dr = Math.abs(P.z - rz);
     let fire = 0;
     for (const f of W.fires) { const d = Math.hypot(f.x - P.x, f.z - P.z); if (d < 14) fire = Math.max(fire, 1 - d / 14); }
@@ -1526,6 +1742,7 @@ export class Game {
     if (!all) for (const e of this.enemies) if (e.alive && e.active) out.push({ x: e.pos.x, z: e.pos.z, color: '#c86aff', r: 3.5 });
     for (const it of this.items) if (it.shard && it.obj.visible && (all || it.pos.distanceTo(this.player.pos) < 60)) out.push({ x: it.pos.x, z: it.pos.z, color: '#9fd2ff', r: 3 });
     if (S.boss !== 'dead') out.push({ x: L.COLOSSUS.x, z: L.COLOSSUS.z, color: '#5a9bff', r: 5 });
+    if (S.seen.cave) out.push({ x: this.A.cave.x, z: this.A.cave.z, color: '#a47aff', r: 4 });
     return out;
   }
   questPos() {
@@ -1586,6 +1803,24 @@ export class Game {
   }
   resetGame() { store.del(GKEY); this.S = newState(); this.calmSky = false; this.applyState(); this.closePanel(); this.ui.toast('Nouvelle partie commencée.'); this.save(); }
 
+  // mode photo : interface masquée, monde figé, caméra libre autour du héros
+  togglePhoto(on) {
+    if (on === (this.mode === 'photo')) return;
+    if (on && this.mode !== 'play') return;
+    this.mode = on ? 'photo' : 'play';
+    document.body.classList.toggle('photo', on);
+    document.getElementById('photoUI').classList.toggle('hide', !on);
+    this.input.photo = on;
+    this.input.joyReset();
+    if (on) {
+      this.input.releaseLock();
+      this._photoDist = this.cam.dist;
+      const h = document.getElementById('photoHint'); h.classList.remove('fade');
+      clearTimeout(this._photoT); this._photoT = setTimeout(() => h.classList.add('fade'), 3500);
+      this.audio.play('ui');
+    } else this.cam.dist = Math.min(this._photoDist || 6, 11);
+  }
+
   // minuterie en temps de jeu
   after(sec, fn) { this.timers.push({ t: sec, fn }); }
   runTimers(dt) {
@@ -1611,14 +1846,18 @@ export class Game {
         for (const [k, i] of [['Digit1', 0], ['Digit2', 1], ['Digit3', 2]]) if (this.input.keys.has(k)) { this.ui.choiceKey(i); this.input.keys.delete(k); }
       } else if (this.mode === 'panel') {
         if (A.has('menu') || A.has('journal') || A.has('map') || A.has('inventory')) this.closePanel();
+      } else if (this.mode === 'photo') {
+        if (A.has('menu') || A.has('photo') || A.has('interact')) this.togglePhoto(false);
       } else if (this.mode === 'play') {
-        if (A.has('menu')) this.openPanel('journal');
+        if (A.has('photo')) this.togglePhoto(true);
+        else if (A.has('menu')) this.openPanel('journal');
         else if (A.has('journal')) this.openPanel('journal');
         else if (A.has('map')) this.openPanel('map');
         else if (A.has('inventory')) this.openPanel('inventory');
         if (!this.cutscene && !this.player.roll) {
           if (A.has('attack') || (inp.holdAttack && this.player.cd <= 0)) this.cast('bolt');
           if (A.has('spell')) this.cast('fire');
+          if (A.has('nova')) this.castNova();
           if (A.has('potion')) this.useItem('potion');
         }
         const it = this.findInteraction();
@@ -1644,7 +1883,12 @@ export class Game {
     }
     this.updateNPCs(dt);
     this.updateBubbles(dt);
+    this.updateFestival(this.mode === 'photo' ? 0 : dt);
     this.updateItems(dt);
+    if (this.player.inCave) {
+      const C = this.cave; C.lake.uniforms.uTime.value = E.time;
+      C.book.position.y = CAVE.y + 1.75 + Math.sin(E.time * 1.5) * 0.08; C.book.rotation.y += dt * 0.4;
+    }
     const gate = this.world.extras.gate;
     if (gate && gate.target !== undefined) {
       gate.port.position.y = damp(gate.port.position.y, gate.y0 + gate.target, 0.9, dt);
