@@ -267,6 +267,20 @@ export function addBox(x, z, hx, hz, ry = 0, opt = {}) {
   return c;
 }
 export function removeCollider(c) { c.dead = true; }
+// feuillage des arbres : n'arrête pas le héros, seulement la caméra
+export function addCanopy(x, z, r, y0, y1, cone = false) {
+  const c = { t: 'canopy', x, z, r, y0, y1, cone };
+  gridAdd(c, x - r, z - r, x + r, z + r);
+  return c;
+}
+export function canopyAt(x, y, z) {
+  for (const c of nearColliders(x, z)) {
+    if (c.t !== 'canopy' || y < c.y0 || y > c.y1) continue;
+    const rr = c.cone ? c.r * (1 - (y - c.y0) / (c.y1 - c.y0)) + 0.5 : c.r;
+    if (Math.hypot(x - c.x, z - c.z) < rr) return true;
+  }
+  return false;
+}
 export function nearColliders(x, z) {
   const i = Math.floor((x + 260) / CELL), j = Math.floor((z + 260) / CELL);
   return grid.get(j * GN + i) || [];
@@ -276,7 +290,7 @@ export function collide(p, r, y = 0) {
   for (let iter = 0; iter < 2; iter++) {
     const list = nearColliders(p.x, p.z);
     for (const c of list) {
-      if (c.dead) continue;
+      if (c.dead || c.t === 'canopy') continue;
       if (c.ymax !== undefined && y > c.ymax) continue;
       if (c.ymin !== undefined && y < c.ymin) continue;
       if (c.t === 'c') {
@@ -307,7 +321,7 @@ export function segmentBlocked(ax, az, bx, bz, y) {
   for (let s = 1; s <= steps; s++) {
     const t = s / steps, x = lerp(ax, bx, t), z = lerp(az, bz, t);
     for (const c of nearColliders(x, z)) {
-      if (c.dead || c.low) continue;
+      if (c.dead || c.low || c.t === 'canopy') continue;
       if (c.ymax !== undefined && y > c.ymax) continue;
       if (c.ymin !== undefined && y < c.ymin) continue;
       if (c.t === 'c') { if (Math.hypot(x - c.x, z - c.z) < c.r) return t; }
@@ -578,7 +592,7 @@ export function oakGeos(seed = 2) {
   const trunkPts = [];
   let x = 0, z = 0;
   for (let i = 0; i < 6; i++) { trunkPts.push(new THREE.Vector3(x, i * 1.5, z)); x += (r() - 0.5) * 0.9; z += (r() - 0.5) * 0.9; }
-  const parts = [taperTube(trunkPts, 0.7, 0.25, 8, 12)];
+  const parts = [taperTube(trunkPts, 0.7, 0.25, 7, 7)];
   const fol = [];
   const top = trunkPts[trunkPts.length - 1];
   for (let b = 0; b < 4; b++) {
@@ -586,16 +600,16 @@ export function oakGeos(seed = 2) {
     const bx = Math.cos(a), bz = Math.sin(a);
     const base = trunkPts[Math.min(5, Math.floor(y0 / 1.5))];
     const pts = [base.clone(), base.clone().add(new THREE.Vector3(bx * 1.5, 1.2, bz * 1.5)), base.clone().add(new THREE.Vector3(bx * 3.2, 2.6 + r(), bz * 3.2))];
-    parts.push(taperTube(pts, 0.3, 0.08, 5, 6));
+    parts.push(taperTube(pts, 0.3, 0.08, 4, 4));
     const s = new THREE.IcosahedronGeometry(1.7 + r() * 1.1, 1); s.translate(pts[2].x, pts[2].y + 0.6, pts[2].z);
     fol.push(s.toNonIndexed());
   }
   const s = new THREE.IcosahedronGeometry(2.6, 1); s.translate(top.x, top.y + 1.2, top.z); fol.push(s.toNonIndexed());
   // racines
-  for (let k = 0; k < 5; k++) {
-    const a = k / 5 * Math.PI * 2 + r();
+  for (let k = 0; k < 4; k++) {
+    const a = k / 4 * Math.PI * 2 + r();
     const pts = [new THREE.Vector3(0, 1.2, 0), new THREE.Vector3(Math.cos(a) * 1.0, 0.5, Math.sin(a) * 1.0), new THREE.Vector3(Math.cos(a) * 2.0, -0.3, Math.sin(a) * 2.0)];
-    parts.push(taperTube(pts, 0.35, 0.08, 5, 5));
+    parts.push(taperTube(pts, 0.35, 0.08, 4, 3));
   }
   return { trunk: mergeAll(parts), fol: jitter(mergeAll(fol), 0.25, seed) };
 }
@@ -629,13 +643,13 @@ export function rockGeo(seed = 1, detail = 2) {
   return g;
 }
 export function mushroomGeos() {
-  const stem = new THREE.CylinderGeometry(0.07, 0.1, 0.5, 7, 2);
+  const stem = new THREE.CylinderGeometry(0.07, 0.1, 0.5, 6, 2, true);
   stem.translate(0, 0.25, 0);
   const P = stem.attributes.position;
   for (let i = 0; i < P.count; i++) { const y = P.getY(i); P.setX(i, P.getX(i) + Math.sin(y * 3) * 0.03); }
   stem.computeVertexNormals();
-  const gill = new THREE.CircleGeometry(0.3, 12); gill.rotateX(Math.PI / 2); gill.translate(0, 0.5, 0);
-  const cap = new THREE.SphereGeometry(0.32, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2);
+  const gill = new THREE.CircleGeometry(0.3, 9); gill.rotateX(Math.PI / 2); gill.translate(0, 0.5, 0);
+  const cap = new THREE.SphereGeometry(0.32, 12, 4, 0, Math.PI * 2, 0, Math.PI / 2);
   cap.scale(1, 0.62, 1); cap.translate(0, 0.49, 0);
   return { stem: mergeAll([stem, gill]), cap };
 }

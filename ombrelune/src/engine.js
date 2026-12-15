@@ -254,7 +254,7 @@ export class Engine {
         const jx = (Math.random() - 0.5) * 0.5, jz = (Math.random() - 0.5) * 0.5;
         if (f.kind === 'cauldron') {
           sp.emit(f.x + jx * 1.6, f.y, f.z + jz * 1.6, 0, 0.6 + Math.random() * 0.5, 0, 0.9, 0.35, 0.25, 1.0, 0.45, { grow: 0.2 });
-          if (Math.random() < 0.35) sm.emit(f.x + jx, f.y + 0.2, f.z + jz, 0, 0.7, 0, 3.5, 1.2, 0.25, 0.6, 0.4, { grow: 1.0, alpha: 0.6, drag: 0.3 });
+          if (Math.random() < 0.35) sm.emit(f.x + jx, f.y + 0.2, f.z + jz, 0, 0.7, 0, 3.5, 1.2, 0.12, 0.32, 0.22, { grow: 0.9, alpha: 0.5, drag: 0.3 });
         } else {
           const purple = f.kind === 'purple';
           const r = purple ? 0.7 : 1.0, g = purple ? 0.3 : 0.45 + Math.random() * 0.2, b = purple ? 1.0 : 0.12;

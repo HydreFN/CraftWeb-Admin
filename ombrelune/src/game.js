@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import * as L from './layout.js';
 import { Engine } from './engine.js';
 import { heightAt, buildMapImage, roadWeightAt } from './terrain.js';
-import { W, collide, surfaceAt, segmentBlocked, addLight, addCircle, mushroomGeos, boxGeo, cylGeo } from './props.js';
+import { W, collide, surfaceAt, segmentBlocked, addLight, addCircle, mushroomGeos, boxGeo, cylGeo, canopyAt } from './props.js';
 import { initCharMaterials, makeNPC, Chicken, Cat, Shade, Wisp, Colossus, faceTowards } from './characters.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
-import { dialogue, QUESTS, NPC_NAMES, SHOP, questObjective, questTarget } from './quests.js';
+import { dialogue, QUESTS, NPC_NAMES, SHOP, questObjective, questTarget, bark, tasteLine } from './quests.js';
 import { damp, clamp, lerp, angleDamp, wrapAngle } from './util.js';
 
 const SKEY = 'ombrelune-settings-v1', GKEY = 'ombrelune-save-v1';
@@ -174,11 +174,11 @@ export class Game {
   buildPlayer() {
     const c = makeNPC('player');
     this.scene.add(c.root);
-    const staffLight = addLight(0, 0, 0, 0x7ac8ff, 2.6, 8, 0, 6);
+    const staffLight = addLight(0, 0, 0, 0x7ac8ff, 2.0, 8, 0, 6);
     staffLight.dynamic = true;
     const ember = new THREE.Mesh(new THREE.OctahedronGeometry(0.09), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 1.6, 0.3) }));
     ember.position.set(0.18, 0, 0.1); c.hips.o.add(ember); ember.visible = false;
-    this.player = { char: c, pos: V(), vel: V(), yaw: Math.PI, grounded: true, onTop: false, safe: V(), inv: 0, stepT: 0, cd: 0, cd2: 0, hurtT: 0, lastHit: 99, staffLight, ember, speed: 0, inWater: false };
+    this.player = { char: c, pos: V(), vel: V(), yaw: Math.PI, grounded: true, onTop: false, safe: V(), inv: 0, stepT: 0, cd: 0, cd2: 0, hurtT: 0, lastHit: 99, staffLight, ember, speed: 0, inWater: false, roll: null, rollCd: 0 };
     this.cam = { yaw: 0, pitch: 0.3, dist: 6, cur: 6, shake: 0, pos: V(), look: V(), idle: 0 };
   }
 
@@ -209,9 +209,34 @@ export class Game {
     if (P.inWater) speed *= 0.55;
     if (P.onTop) speed = Math.min(speed, 2.6);
     let tvx = 0, tvz = 0;
-    if (mag > 0.06) { const l = Math.hypot(dx, dz); tvx = dx / l * speed; tvz = dz / l * speed; P.yaw = angleDamp(P.yaw, Math.atan2(dx, dz), 12, dt); }
-    const acc = P.grounded ? 12 : 2.5;
-    P.vel.x = damp(P.vel.x, tvx, acc, dt); P.vel.z = damp(P.vel.z, tvz, acc, dt);
+    // roulade d'esquive
+    P.rollCd -= dt;
+    if (canMove && inp.actions.has('dodge') && !P.roll && P.rollCd <= 0 && P.grounded && !P.onTop && !P.inWater) {
+      let rdx = Math.sin(P.yaw), rdz = Math.cos(P.yaw);
+      if (mag > 0.2) { const l = Math.hypot(dx, dz); rdx = dx / l; rdz = dz / l; }
+      P.roll = { t: 0, dur: 0.38, dx: rdx, dz: rdz };
+      P.yaw = Math.atan2(rdx, rdz); P.inv = Math.max(P.inv, 0.42); P.rollCd = 0.7;
+      this.audio.play('dash');
+      const E = this.engine;
+      E.sparks.burst(P.pos.x, P.pos.y + 1, P.pos.z, 26, 2.2, 0.6, 0.28, 0.5, 0.75, 1, { up: 0.5 });
+      E.smoke.burst(P.pos.x, P.pos.y + 0.6, P.pos.z, 8, 1.2, 0.8, 0.8, 0.08, 0.06, 0.16, { up: 0.5, grow: 1.4, alpha: 0.6 });
+    }
+    if (P.roll) {
+      const R = P.roll; R.t += dt;
+      const k = Math.min(1, R.t / R.dur), v = 13 * (1 - k * k * 0.5);
+      P.vel.x = R.dx * v; P.vel.z = R.dz * v;
+      c.roll = k;
+      P.blink = k > 0.14 && k < 0.78;
+      for (let i = 0; i < 3; i++) this.engine.sparks.emit(P.pos.x + (Math.random() - 0.5) * 0.5, P.pos.y + 0.4 + Math.random() * 1.2, P.pos.z + (Math.random() - 0.5) * 0.5, -R.dx * 1.5, 0.3, -R.dz * 1.5, 0.45, 0.24, 0.45, 0.7, 1, { drag: 2 });
+      if (R.t >= R.dur) {
+        P.roll = null; c.roll = null; P.blink = false;
+        this.engine.sparks.burst(P.pos.x, P.pos.y + 1, P.pos.z, 16, 1.6, 0.5, 0.24, 0.5, 0.75, 1, { up: 0.4 });
+      }
+    } else {
+      if (mag > 0.06) { const l = Math.hypot(dx, dz); tvx = dx / l * speed; tvz = dz / l * speed; P.yaw = angleDamp(P.yaw, Math.atan2(dx, dz), 12, dt); }
+      const acc = P.grounded ? 12 : 2.5;
+      P.vel.x = damp(P.vel.x, tvx, acc, dt); P.vel.z = damp(P.vel.z, tvz, acc, dt);
+    }
     // déplacement horizontal + pentes
     const ox = P.pos.x, oz = P.pos.z;
     let nx = ox + P.vel.x * dt, nz = oz + P.vel.z * dt;
@@ -318,8 +343,13 @@ export class Game {
         if (heightAt(x, z) > y - 0.3) { want = Math.max(1.2, want * (k - 0.17)); break; }
       }
     }
+    // feuillage : la caméra ne rentre pas dans les arbres
+    if (!P.onTop) for (let k = 0; k < 7 && want > 1.4; k++) {
+      if (!canopyAt(C.look.x + dir.x * want, C.look.y + dir.y * want, C.look.z + dir.z * want)) break;
+      want -= 0.6;
+    }
     C.cur = want < C.cur ? damp(C.cur, want, 20, dt) : damp(C.cur, want, 3, dt);
-    P.char.root.visible = this.mode !== 'title' && C.cur > 1.5;
+    P.char.root.visible = this.mode !== 'title' && C.cur > 1.5 && !P.blink;
     cam.position.copy(C.look).addScaledVector(dir, C.cur);
     const gy = heightAt(cam.position.x, cam.position.z) + 0.35;
     if (cam.position.y < gy && !P.onTop) cam.position.y = gy;
@@ -418,6 +448,31 @@ export class Game {
           n.pos.y = this.groundAt(n.pos.x, n.pos.z);
         }
       }
+      // villageois : un salut de la main au passage
+      if (n.path) {
+        if (d < 5 && !n.waved && !n.talking) { n.waved = true; c.setAction('wave'); n.waveT = 1.8; }
+        if (d > 14) n.waved = false;
+        if (n.waveT > 0) { n.waveT -= dt; faceTowards(c.root, Math.atan2(P.pos.x - n.pos.x, P.pos.z - n.pos.z), dt, 5); if (n.waveT <= 0 && c.action === 'wave') c.setAction('idle'); }
+      }
+      // Lucien joue du luth (les notes suivent la musique du moment)
+      if (n.id === 'lucien' && c.action === 'lute' && d < 16 && this.mode !== 'loading') {
+        n.luteT = (n.luteT || 0) - dt;
+        if (n.luteT <= 0) { n.luteT = Math.random() < 0.15 ? 1.1 : 0.2 + Math.random() * 0.35; this.audio.lute(Math.pow(1 - d / 16, 1.5) * 0.9); }
+      }
+      // Gaspard frappe l'enclume : étincelles et tintement
+      if (n.id === 'gaspard' && c.action === 'hammer' && d < 40) {
+        const ph = Math.abs(Math.sin(c.t * 2.6));
+        if (ph > 0.97 && !n.struck) {
+          n.struck = true;
+          const a = this.A.anvil; this.engine.sparks.burst(a.x, a.y + 0.05, a.z, 12, 3.2, 0.5, 0.12, 1, 0.65, 0.25, { up: 1.5, grav: 7 });
+          if (d < 22) this.audio.play('anvil', { vol: Math.pow(1 - d / 22, 1.4) });
+        } else if (ph < 0.9) n.struck = false;
+      }
+      // Zéphyrin goûte sa potion
+      if (n.id === 'zephyrin') {
+        if (c.tasting && !n.tasted) { n.tasted = true; if (d < 11 && this.mode === 'play' && (!this.bub || this.bub.n !== n)) this.say(n, tasteLine(), 3); }
+        else if (!c.tasting) n.tasted = false;
+      }
       if (n.talking) { faceTowards(c.root, Math.atan2(P.pos.x - n.pos.x, P.pos.z - n.pos.z), dt, 6); c.lookTarget = 0; }
       else if (!n.path) {
         faceTowards(c.root, n.yaw0, dt, 2);
@@ -427,6 +482,34 @@ export class Game {
       c.update(dt, speed, true);
       if (n.light) { c.elbowL.o.getWorldPosition(_v); Object.assign(n.light, { x: _v.x, y: _v.y - 0.45, z: _v.z }); }
     }
+  }
+
+  // bulles de paroles au passage
+  say(n, text, dur = 3.6) {
+    this.bub = { n, t: dur };
+    this.bubbleEl.textContent = text; this.bubbleEl.classList.remove('hide');
+    n.bubCd = this.engine.time + 24 + Math.random() * 12;
+  }
+  updateBubbles(dt) {
+    const P = this.player.pos, el = this.bubbleEl;
+    if (this.bub) {
+      const n = this.bub.n; this.bub.t -= dt;
+      if (this.bub.t <= 0 || this.mode !== 'play' || n.talking || n.pos.distanceTo(P) > 14) { this.bub = null; el.classList.add('hide'); return; }
+      const s = this.screen(_v.set(n.pos.x, n.pos.y + 2.1 * n.c.body.scale.y, n.pos.z));
+      if (s) { el.style.left = s.x + 'px'; el.style.top = s.y + 'px'; el.style.visibility = 'visible'; } else el.style.visibility = 'hidden';
+      return;
+    }
+    if (this.mode !== 'play') return;
+    this._bubT = (this._bubT || 0) - dt;
+    if (this._bubT > 0) return;
+    this._bubT = 0.6;
+    let best = null, bd = 7;
+    for (const n of this.npcs) {
+      if (n.talking || (n.bubCd || 0) > this.engine.time) continue;
+      const d = n.pos.distanceTo(P);
+      if (d < bd && d > 1.5) { bd = d; best = n; }
+    }
+    if (best) this.say(best, bark(best.id, this.S));
   }
 
   talk(n) {
@@ -838,6 +921,8 @@ export class Game {
       const m = new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 1.4, 2.6), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
       m.visible = false; this.scene.add(m); this.boltMeshes.push({ m, t: 0 });
     }
+    this.bubbleEl = document.createElement('div'); this.bubbleEl.className = 'bubble hide';
+    document.getElementById('hud').appendChild(this.bubbleEl); this.bub = null;
     this.hpBars = [];
     const lay = document.getElementById('dmg');
     for (let i = 0; i < 6; i++) { const d = document.createElement('div'); d.style.cssText = 'position:absolute;width:56px;height:6px;margin-left:-28px;border-radius:3px;background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.3);display:none'; const f = document.createElement('i'); f.style.cssText = 'display:block;height:100%;background:#c86aff;border-radius:3px'; d.appendChild(f); lay.appendChild(d); this.hpBars.push({ d, f }); }
@@ -979,7 +1064,14 @@ export class Game {
   }
   damagePlayer(n, force) {
     const P = this.player, S = this.S;
-    if ((P.inv > 0 && !force) || this.mode === 'dead') return;
+    if ((P.inv > 0 && !force) || this.mode === 'dead') {
+      if (P.roll && !force && (this._dodgeT || 0) <= 0) {
+        this._dodgeT = 0.5;
+        const sc = this.screen(_v2.set(P.pos.x, P.pos.y + 2, P.pos.z)); if (sc) this.ui.dmg(sc.x, sc.y, 'Esquive !', 'miss');
+      }
+      return;
+    }
+    this.hitStop = Math.max(this.hitStop || 0, 0.05);
     S.hp -= n; P.inv = 0.6; P.lastHit = 0;
     P.char.hit();
     this.audio.play('hurt');
@@ -1123,6 +1215,7 @@ export class Game {
   }
   killEnemy(e) {
     e.dying = 0.5; e.alive = false;
+    this.hitStop = Math.max(this.hitStop || 0, e.elite ? 0.12 : 0.05);
     const S = this.S;
     const c = e.kind === 'shade' ? [0.6, 0.4, 1] : [0.4, 1, 0.7];
     this.engine.sparks.burst(e.aim.x, e.aim.y, e.aim.z, e.elite ? 90 : 40, 4, 1.4, 0.4, c[0], c[1], c[2], { up: 2 });
@@ -1197,6 +1290,10 @@ export class Game {
       }
       e.pos.y = damp(e.pos.y, this.groundAt(e.pos.x, e.pos.z) + (e.kind === 'wisp' ? 2.2 + Math.sin(this.engine.time * 2 + e.home.z) * 0.4 : 0), 8, dt);
       e.o.update(dt, attacking);
+      if (e.kind === 'shade' && d < 45 && Math.random() < dt * (e.elite ? 16 : 9)) {
+        const sc = e.elite ? 1.6 : 1;
+        this.engine.smoke.emit(e.pos.x + (Math.random() - 0.5) * 0.6 * sc, e.pos.y + 0.35 * sc, e.pos.z + (Math.random() - 0.5) * 0.6 * sc, 0, 0.5, 0, 1.4, 0.7 * sc, 0.05, 0.03, 0.09, { grow: 0.9, alpha: 0.55, drag: 0.5 });
+      }
       if (e.hitT > 0) { e.hitT -= dt; e.o.root.scale.setScalar((e.elite ? 1.6 : 1) * (1 + e.hitT)); }
       e.aim.set(e.pos.x, e.pos.y + (e.kind === 'shade' ? 1.25 * (e.elite ? 1.6 : 1) : 0), e.pos.z);
       // barres de vie
@@ -1285,6 +1382,7 @@ export class Game {
     this.engine.sparks.burst(c.wp.x, c.wp.y, c.wp.z, 16, 5, 0.6, 0.35, 0.6, 0.9, 1);
     if (c.hp <= 0) {
       c.alive = false; c.mesh.visible = false;
+      this.hitStop = 0.14;
       this.engine.sparks.burst(c.wp.x, c.wp.y, c.wp.z, 120, 9, 1.6, 0.5, 0.6, 0.9, 1, { up: 1 });
       this.audio.play('crystal'); this.audio.play('roar', { vol: 0.7 });
       this.cam.shake = 0.9; this.engine.post.grade.uFlash.value = 0.4;
@@ -1500,6 +1598,8 @@ export class Game {
   // ================= BOUCLE =================
   frame(dt) {
     const E = this.engine, inp = this.input.poll();
+    if (this.hitStop > 0) { this.hitStop -= dt; dt *= 0.12; }
+    if (this._dodgeT > 0) this._dodgeT -= dt;
     this.runTimers(dt);
     const A = inp.actions;
     if (this.mode === 'title') {
@@ -1516,7 +1616,7 @@ export class Game {
         else if (A.has('journal')) this.openPanel('journal');
         else if (A.has('map')) this.openPanel('map');
         else if (A.has('inventory')) this.openPanel('inventory');
-        if (!this.cutscene) {
+        if (!this.cutscene && !this.player.roll) {
           if (A.has('attack') || (inp.holdAttack && this.player.cd <= 0)) this.cast('bolt');
           if (A.has('spell')) this.cast('fire');
           if (A.has('potion')) this.useItem('potion');
@@ -1543,6 +1643,7 @@ export class Game {
       E.adaptResolution(dt);
     }
     this.updateNPCs(dt);
+    this.updateBubbles(dt);
     this.updateItems(dt);
     const gate = this.world.extras.gate;
     if (gate && gate.target !== undefined) {

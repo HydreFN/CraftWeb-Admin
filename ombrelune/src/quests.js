@@ -173,3 +173,29 @@ export const SHOP = [
   { id: 'staff', name: 'Renforcer le bâton', desc: '+25 % de dégâts magiques (3 niveaux).', price: 60, max: 3 },
   { id: 'charm', name: 'Talisman de fer', desc: '+25 points de vie maximum (2 niveaux).', price: 50, max: 2 },
 ];
+
+// petites phrases lancées au passage du héros (bulles)
+const BARKS = {
+  lucien: ['♪ Sous la lune brisée… ♪', 'Une chanson, l’ami ?', 'Les étoiles dansent, ce soir !', '♪ Tra-la-lune, tra-la-lanterne… ♪'],
+  berthe: ['Petits petits petits…', 'Ah, mes poulettes !', 'Bonsoir, mon petit !', 'Encore une plume dans ma soupe…'],
+  gaspard: ['Le fer chante quand il est chaud !', 'Besoin d’un coup de marteau ?', 'Hmpf. Belle étincelle, celle-là.'],
+  margot: ['Sauge, ortie… ou mandragore ?', 'Les herbes parlent, si on les écoute.', 'Bonsoir, jeune Errant.'],
+  zephyrin: ['Ne marchez pas sur les champignons !', 'Hm… où ai-je mis ma bave de crapaud ?', 'Les étoiles murmurent…'],
+  ysolde: ['La mer est si noire, ce soir…', 'Le vent du large porte des voix.'],
+  aldric: ['Halte… ah, c’est vous.', 'Ces Ombres ne passeront pas.', 'Mes vieux os grincent…'],
+  tobias: ['Chut… ça mord !', '*bâille*', 'La rivière brille drôlement…'],
+  sentinel: ['…', 'Nul ne passe sans la lumière des étoiles.'],
+  villager: ['Belle nuit !', 'Bonsoir, voyageur !', 'Vous avez vu le ciel ?', 'Brrr, il fait frais.', 'Encore ces lucioles…', 'On dit qu’un géant dort sous la colline…'],
+};
+const TASTE = ['*slurp*… Mmh ! Pas assez salé.', '*slurp*… Un soupçon de bave de crapaud…', '*slurp*… Parfait ! Euh… presque.'];
+export function bark(id, S) {
+  const q = S.quests;
+  if (S.boss === 'dead') {
+    if (id === 'villager') return pick(['Le Colosse dort ! Vive l’Errant !', 'Le ciel s’est calmé, grâce à vous !', 'Belle nuit… enfin tranquille !']);
+    if (id === 'lucien') return '♪ La ballade de l’Errant… ♪';
+  }
+  if (id === 'ysolde' && q.main3 && !q.main3.done && q.main3.step === 2) return 'Vite, au sommet du phare !';
+  if (id === 'berthe' && q.hens && !q.hens.done) return 'Mes poules ! Vous les avez vues ?';
+  return pick(BARKS[id] || BARKS.villager);
+}
+export const tasteLine = () => pick(TASTE);

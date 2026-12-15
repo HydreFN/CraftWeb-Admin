@@ -336,7 +336,7 @@ export function buildRoads(mats) {
   // places
   for (const p of L.PLAZAS) {
     let geo;
-    const y = (p.y ?? L.VILLAGE_Y) + 0.1;
+    const y = (p.y ?? L.VILLAGE_Y) + 0.13;
     if (p.type === 'disc') {
       geo = new THREE.CircleGeometry(p.r, 40);
       geo.rotateX(-Math.PI / 2);

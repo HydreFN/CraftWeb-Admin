@@ -41,7 +41,7 @@ export const ROADS = [
 // Places pavées supplémentaires
 export const PLAZAS = [
   { type: 'disc', x: 0, z: -62, r: 14 },
-  { type: 'rect', x: 17.5, z: -16, hx: 12.5, hz: 8 },
+  { type: 'rect', x: 17.5, z: -15.6, hx: 12.5, hz: 8.4 },
   { type: 'rect', x: 0, z: -155, hx: 10, hz: 5, y: 14 },
 ];
 

@@ -40,11 +40,13 @@ void main(){
   vec3 deep = vec3(0.0, 0.05, 0.42);
   vec3 glow = vec3(0.06, 0.38, 2.0);
   vec3 col = mix(deep, glow, smoothstep(0.2, 0.85, n1 * 0.7 + n2 * 0.5));
-  col += vec3(0.55, 0.85, 2.6) * foam * 0.9;
+  col += vec3(0.55, 0.85, 2.6) * foam * 0.75;
   vec2 cell = floor(vec2(U.x * 2.2 - flow * 5.0, U.y * 26.0));
   float sp = step(0.975, h21(cell)) * (0.5 + 0.5 * sin(uTime * 9.0 + h21(cell + 3.0) * 30.0));
   col += vec3(1.2, 1.8, 3.2) * sp;
   if (uFall > 0.5) col = mix(col, vec3(0.5, 0.8, 2.4), 0.35 + 0.4 * n3);
+  // de près, la lueur s'adoucit (sinon elle éblouit l'écran)
+  col *= mix(0.3, 1.0, smoothstep(6.0, 60.0, length(cameraPosition - vWP)));
   gl_FragColor = vec4(col, 1.0);
   #include <fog_fragment>
 }`;

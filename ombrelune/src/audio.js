@@ -136,6 +136,16 @@ export class Audio {
   snare(t) { const c = this.ctx, s = this.noiseSrc(false), f = c.createBiquadFilter(), g = c.createGain(); f.type = 'bandpass'; f.frequency.value = 1800; g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18); s.connect(f); f.connect(g); g.connect(this.music); g.connect(this.verbIn); s.start(t, Math.random()); s.stop(t + 0.2); }
   hat(t) { const c = this.ctx, s = this.noiseSrc(false), f = c.createBiquadFilter(), g = c.createGain(); f.type = 'highpass'; f.frequency.value = 7000; g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); s.connect(f); f.connect(g); g.connect(this.music); s.start(t, Math.random()); s.stop(t + 0.06); }
 
+  // note de luth accordée sur la musique du moment (Lucien)
+  lute(vol = 1) {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const M = MOODS[this.mood] || MOODS.calm, sc = M.scale, n = sc.length;
+    const chordDeg = M.prog[this.bar % M.prog.length];
+    const deg = (d) => M.root + sc[((d % n) + n) % n] + 12 * Math.floor(d / n);
+    const f = mtof(deg(chordDeg + [0, 2, 4, 7, 4, 2, 9][Math.floor(Math.random() * 7)]) + 12), t = this.ctx.currentTime + 0.01;
+    this.voice('triangle', f, t, 0.02, 0.075 * vol, this.sfx, { pluck: true, rel: 0.9, verb: true, filter: 3200 });
+    this.voice('sine', f * 2, t, 0.01, 0.02 * vol, this.sfx, { pluck: true, rel: 0.45 });
+  }
   update(dt) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const c = this.ctx, t = c.currentTime, e = this.env;
@@ -172,6 +182,8 @@ export class Audio {
     switch (name) {
       case 'step': this.burst(t, 0.06, o.stone ? 1600 : 700, 0.05 * v, o.stone ? 'bandpass' : 'lowpass'); break;
       case 'jump': this.burst(t, 0.12, 900, 0.06 * v); break;
+      case 'anvil': tone('square', 1320 + Math.random() * 80, 0.02, 0.05, { rel: 0.5, filter: 4200, verb: true }); tone('sine', 2640, 0.01, 0.03, { rel: 0.7 }); this.burst(t, 0.05, 3500, 0.08 * v); break;
+      case 'dash': this.burst(t, 0.28, 2200, 0.09 * v); tone('sine', 1500, 0.02, 0.035, { glide: 400, rel: 0.25, verb: true }); break;
       case 'land': this.burst(t, 0.1, 400, 0.12 * v, 'lowpass'); break;
       case 'bolt': { const g = this.burst(t, 0.3, 1200, 0.08 * v); tone('sine', 900, 0.05, 0.06, { glide: 2400, rel: 0.25, verb: true }); tone('triangle', 1800, 0.03, 0.03, { at: 0.05, rel: 0.4, verb: true }); break; }
       case 'fire': this.burst(t, 0.5, 600, 0.2 * v, 'lowpass'); tone('sawtooth', 220, 0.1, 0.06, { glide: 70, rel: 0.4, filter: 900 }); tone('sine', 1400, 0.05, 0.04, { glide: 3000, rel: 0.5, verb: true }); break;

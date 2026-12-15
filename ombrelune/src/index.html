@@ -160,6 +160,11 @@ h1,h2,h3{margin:0;font-family:Cinzel,Georgia,serif;font-weight:700;line-height:1
 @media (max-width:640px){#tracker{max-width:220px;font-size:13px;padding:6px 10px}#tracker h3{font-size:12px}}
 body.talking #touch,body.talking #prompt,body.talking #tracker{display:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.dn.miss{color:#a9dcff;font-size:17px;font-style:italic}
+.bubble{position:absolute;transform:translate(-50%,-100%);background:rgba(10,12,36,.88);border:1px solid rgba(170,185,255,.5);border-radius:12px;padding:6px 11px;font:15px/1.3 Alegreya,Georgia,serif;color:#eef0ff;max-width:230px;text-align:center;pointer-events:none;transition:opacity .25s}
+.bubble::after{content:'';position:absolute;left:50%;bottom:-7px;margin-left:-7px;border:7px solid transparent;border-top-color:rgba(10,12,36,.88);border-bottom:0}
+.bubble.hide{opacity:0}
+body.talking .bubble{display:none}
 </style>
 </head>
 <body>
@@ -237,7 +242,7 @@ body.talking #touch,body.talking #prompt,body.talking #tracker{display:none}
       <button class="tb j" data-act="jump" aria-label="Sauter"><svg class="i"><use href="#i-up"/></svg></button>
       <button class="tb it" data-act="interact" aria-label="Interagir" id="tbInt"><svg class="i"><use href="#i-hand"/></svg></button>
       <button class="tb po" data-act="potion" aria-label="Potion"><svg class="i"><use href="#i-flask"/></svg><span class="cnt" id="potCnt">2</span></button>
-      <button class="tb rn" data-act="run" aria-label="Courir"><svg class="i"><use href="#i-run"/></svg></button>
+      <button class="tb rn" data-act="dodge" aria-label="Esquive"><svg class="i"><use href="#i-run"/></svg></button>
     </div>
   </div>
 </div>

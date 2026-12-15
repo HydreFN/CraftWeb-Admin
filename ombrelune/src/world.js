@@ -5,7 +5,7 @@ import { heightAt, nearestRoad, roadWeightAt, slopeAt, splatAt } from './terrain
 import {
   W, Batch, house, roundTower, lampPost, wallLantern, boxGeo, cylGeo, coneGeo, projUV, xf, matrixOf,
   addBox, addCircle, addSurface, addLight, addGlow, pineGeos, oakGeos, deadTreeGeo, rockGeo, mushroomGeos,
-  grassGeo, addWind, instanced, taperTube, mergeAll, nearColliders,
+  grassGeo, addWind, instanced, taperTube, mergeAll, nearColliders, addCanopy,
 } from './props.js';
 import { mulberry32, lerp, clamp, smoothstep } from './util.js';
 import * as TX from './textures.js';
@@ -519,6 +519,7 @@ export function buildWorld(scene, M, T, quality = 1) {
 
   // =============== VÉGÉTATION, ROCHERS ===============
   const inGorge = (x, z, m = 24) => x > L.GORGE.w0 - 10 && x < L.GORGE.e0 + 10 && Math.abs(z - L.riverZ(x)) < m;
+  const onPlaza = (x, z, m = 1) => L.PLAZAS.some((p) => (p.type === 'disc' ? Math.hypot(x - p.x, z - p.z) < p.r + m : Math.abs(x - p.x) < p.hx + m && Math.abs(z - p.z) < p.hz + m));
   const onSurf = (x, z, m = 1) => W.surfaces.some((s) => { const dx = x - s.x, dz = z - s.z, lx = dx * s.c - dz * s.s, lz = dx * s.s + dz * s.c; return Math.abs(lx) <= s.hx + m && Math.abs(lz) <= s.hz + m; });
   const okTree = (x, z, minD = 3.5) => {
     if (Math.abs(x) > 252 || Math.abs(z) > 252) return false;
@@ -532,7 +533,10 @@ export function buildWorld(scene, M, T, quality = 1) {
     for (const c of clear) if (Math.hypot(x - c.x, z - c.z) < c.r) return false;
     const nr = nearestRoad(x, z);
     if (nr && nr.d < minD) return false;
-    for (const c of nearColliders(x, z)) if (c.t === 'b' ? Math.hypot(x - c.x, z - c.z) < Math.hypot(c.hx, c.hz) + 2 : Math.hypot(x - c.x, z - c.z) < c.r + 1.5) return false;
+    for (const c of nearColliders(x, z)) {
+      if (c.t === 'canopy') continue;
+      if (c.t === 'b' ? Math.hypot(x - c.x, z - c.z) < Math.hypot(c.hx, c.hz) + 2 : Math.hypot(x - c.x, z - c.z) < c.r + 1.5) return false;
+    }
     return true;
   };
   const treeM = { pine: [], oak0: [], oak1: [], dead: [] };
@@ -543,8 +547,11 @@ export function buildWorld(scene, M, T, quality = 1) {
       const p = fn();
       if (!p || !okTree(p[0], p[1])) continue;
       const [x, z] = p, s = kind === 'pine' ? R(0.8, 1.5) : R(0.85, 1.35);
-      treeM[kind === 'oak' ? (rnd() < 0.5 ? 'oak0' : 'oak1') : kind].push(matrixOf(x, gY(x, z) - 0.3, z, R(0, 6.28), s));
+      const by = gY(x, z) - 0.3;
+      treeM[kind === 'oak' ? (rnd() < 0.5 ? 'oak0' : 'oak1') : kind].push(matrixOf(x, by, z, R(0, 6.28), s));
       addCircle(x, z, kind === 'pine' ? 0.45 * s : 0.75 * s);
+      if (kind === 'pine') addCanopy(x, z, 2.7 * s, by + 1.0 * s, by + 8.6 * s, true);
+      else if (kind === 'oak') addCanopy(x, z, 3.9 * s, by + 4.0 * s, by + 11 * s);
       placed++;
     }
   };
@@ -613,16 +620,18 @@ export function buildWorld(scene, M, T, quality = 1) {
   const cols = ['purple', 'blue', 'pink', 'green'];
   for (const m of treeM.oak0.concat(treeM.oak1, treeM.pine.filter(() => rnd() < 0.25))) {
     const p = new THREE.Vector3().setFromMatrixPosition(m);
-    if (p.z < 95 && rnd() < 0.7) continue;
-    const n = 1 + Math.floor(rnd() * 4), col = cols[Math.floor(rnd() * 4)];
+    if (p.z < 95 && rnd() < 0.75) continue;
+    if (rnd() < 0.3) continue;
+    const n = 1 + Math.floor(rnd() * 3), col = cols[Math.floor(rnd() * 4)];
     for (let k = 0; k < n; k++) { const a = R(0, 6.28), r = R(1.0, 2.4); addMush(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r, R(0.6, 1.6), col); }
   }
   {
     const { x: cx, z: cz } = L.CAULDRON;
-    const big = [[-3.6, 1.4, 3.6, 'purple'], [-4.6, 0.2, 2.6, 'blue'], [-3.0, 3.0, 2.2, 'pink'], [-5.2, 2.4, 3.0, 'green'], [4.2, 0.8, 2.8, 'blue'], [5.0, 2.8, 3.4, 'purple'], [3.4, -2.8, 2.0, 'pink'], [-2.4, -3.4, 2.4, 'green'],
-      [-6.5, -1.5, 4.2, 'purple'], [7, -1, 3.8, 'pink'], [1.5, 5.2, 2.6, 'blue'], [-1.0, 4.4, 1.8, 'green'], [6.2, 4.6, 2.2, 'green'], [-7.4, 3.6, 2.8, 'blue']];
+    // grands champignons en couronne autour de la clairière, petits au sol ; le centre reste dégagé
+    const big = [[-6.2, 2.0, 3.6, 'purple'], [-7.0, -0.6, 2.6, 'blue'], [-4.6, 5.0, 2.2, 'pink'], [-8.2, 3.6, 3.0, 'green'], [6.6, 1.4, 2.8, 'blue'], [7.4, 4.0, 3.4, 'purple'], [5.4, -4.6, 2.0, 'pink'], [-4.2, -5.6, 2.4, 'green'],
+      [-9.5, -2.5, 4.2, 'purple'], [9.6, -1.8, 3.8, 'pink'], [2.0, 7.4, 2.6, 'blue'], [-1.6, 6.8, 1.8, 'green'], [8.4, 6.2, 2.2, 'green'], [-10.0, 5.0, 2.8, 'blue']];
     for (const [dx, dz, s, c] of big) addMush(cx + dx, cz + dz, s, c);
-    for (let i = 0; i < 40; i++) { const a = R(0, 6.28), r = R(2.5, 14); addMush(cx + Math.cos(a) * r, cz + Math.sin(a) * r, R(0.6, 1.8), cols[i % 4]); }
+    for (let i = 0; i < 34; i++) { const a = R(0, 6.28), r = R(4.5, 15); addMush(cx + Math.cos(a) * r, cz + Math.sin(a) * r, R(0.5, 1.4), cols[i % 4]); }
   }
   for (let i = 0; i < 30; i++) { const a = R(0, 6.28), r = R(3, 16); addMush(L.RUINS.x + Math.cos(a) * r, L.RUINS.z + Math.sin(a) * r, R(0.6, 1.5), rnd() < 0.6 ? 'purple' : 'green'); }
   root.add(instanced(mg.stem, M.mushStem, allMush));
@@ -641,7 +650,7 @@ export function buildWorld(scene, M, T, quality = 1) {
     else { x = R(-240, 200); z = R(-240, 240); }
     const sp = splatAt(x, z);
     if (sp[0] < 0.55 || slopeAt(x, z) > 0.6 || gY(x, z) < 1 || onSurf(x, z, 0.5)) continue;
-    if (Math.abs(roadWeightAt(x, z)) > 0.05) continue;
+    if (Math.abs(roadWeightAt(x, z)) > 0.05 || onPlaza(x, z, 1.5)) continue;
     const forest = z > 95;
     const m = matrixOf(x, gY(x, z) - 0.05, z, R(0, 6.28), R(0.7, 1.5) * (forest ? 1.2 : 1));
     if (forest && rnd() < 0.45) fernM.push(m); else grassM.push(m);

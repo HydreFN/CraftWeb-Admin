@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addRim, addMoss, taperTube, projUV } from './props.js';
-import { damp, mulberry32, lerp, clamp } from './util.js';
+import { damp, mulberry32, lerp, clamp, smoothstep } from './util.js';
 
 // ---------- matériaux partagés ----------
 export const CM = {};
@@ -12,8 +12,10 @@ export function initCharMaterials(T) {
   CM.metal = addRim(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.85, envMapIntensity: 1.6 }), 0x8090ff, 2.2, 0.35);
   CM.metal.userData.key = 'charMetal';
   CM.glow = new THREE.MeshBasicMaterial({ vertexColors: true });
-  CM.shade = addRim(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, emissive: 0x120820 }), 0x9a5cff, 1.6, 1.3);
+  // Ombres : corps sombre + liseré violet (coque inversée légèrement gonflée)
+  CM.shade = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, emissive: 0x07030e });
   CM.shade.userData.key = 'shade';
+  CM.shadeHull = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.11, 0.85), side: THREE.BackSide });
   // colosse : roche moussue + veines de foudre
   const veins = veinTexture();
   const gm = new THREE.MeshStandardMaterial({
@@ -86,7 +88,7 @@ export const G = {
   box: (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z),
   cone: (r, h, x = 0, y = 0, z = 0, seg = 10) => new THREE.ConeGeometry(r, h, seg).translate(x, y + h / 2, z),
   cap: (r, len, x = 0, y = 0, z = 0) => new THREE.CapsuleGeometry(r, len, 3, 9).translate(x, y, z),
-  lathe: (pts, seg = 14) => new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), seg),
+  lathe: (pts, seg = 14) => new THREE.LatheGeometry((pts[0][1] > pts[pts.length - 1][1] ? [...pts].reverse() : pts).map(([a, b]) => new THREE.Vector2(a, b)), seg),
   tor: (r, t, x = 0, y = 0, z = 0, arc = Math.PI * 2) => new THREE.TorusGeometry(r, t, 6, 16, arc).rotateX(Math.PI / 2).translate(x, y, z),
 };
 
@@ -101,6 +103,11 @@ class Part {
       const m = new THREE.Mesh(mergeGeometries(this.g[k]), CM[k]);
       m.castShadow = k !== 'glow';
       this.o.add(m);
+      if (k === 'shade') {
+        const hull = m.geometry.clone(), P = hull.attributes.position, N = hull.attributes.normal;
+        for (let i = 0; i < P.count; i++) P.setXYZ(i, P.getX(i) + N.getX(i) * 0.024, P.getY(i) + N.getY(i) * 0.024, P.getZ(i) + N.getZ(i) * 0.024);
+        this.o.add(new THREE.Mesh(hull, CM.shadeHull));
+      }
     }
     this.g = null;
   }
@@ -222,7 +229,14 @@ export class Humanoid {
     switch (this.action) {
       case 'talk': AR.x = -0.55 + Math.sin(t * 3.1) * 0.25; AR.z = -0.25; ER.x = -0.7; Hd.x += Math.sin(t * 6) * 0.05; break;
       case 'wave': AR.x = -0.2; AR.z = -2.4 + Math.sin(t * 8) * 0.25; ER.x = -0.3; break;
-      case 'stir': AR.x = -0.95 + Math.sin(t * 2.4) * 0.15; AR.z = -0.15 + Math.cos(t * 2.4) * 0.3; ER.x = -0.6; C.x += 0.12; Hd.x += 0.15; AL.x = -0.3; EL.x = -0.6; break;
+      case 'stir': {
+        // touille… puis goûte à la cuillère, toutes les neuf secondes
+        const tp = t % 9, w = smoothstep(6.6, 7.0, tp) * (1 - smoothstep(8.3, 8.7, tp));
+        AR.x = lerp(-0.95 + Math.sin(t * 2.4) * 0.15, -2.2, w); AR.z = lerp(-0.15 + Math.cos(t * 2.4) * 0.3, -0.4, w); ER.x = lerp(-0.6, -1.55, w);
+        C.x += 0.12 * (1 - w); Hd.x += 0.15 - 0.32 * w; AL.x = -0.3; EL.x = -0.6;
+        this.tasting = w > 0.6;
+        break;
+      }
       case 'hammer': { const k = Math.abs(Math.sin(t * 2.6)); AR.x = -2.4 + k * 1.9; ER.x = -0.4; C.x += 0.1; AL.x = -0.5; EL.x = -0.7; break; }
       case 'lute': AL.x = -0.9; AL.z = 0.5; EL.x = -1.3; EL.y = -0.6; AR.x = -0.45; AR.z = 0.35; ER.x = -1.0 + Math.sin(t * 9) * 0.18; Hd.z = Math.sin(t * 2) * 0.08; break;
       case 'lantern': AL.x = -1.15; EL.x = -0.3; break;
@@ -237,6 +251,11 @@ export class Humanoid {
       default: break;
     }
     if (this.pose === 'sit') { this.hips.o.position.y = this.hipY - 0.42; L.x = -1.45; R.x = -1.45; KL.x = 1.5; KR.x = 1.5; }
+    // pas d'ombre (esquive) : élan penché, bras rejetés en arrière
+    if (this.roll != null) {
+      L.x = -0.9; R.x = 0.7; KL.x = 1.1; KR.x = 0.5; AL.x = 0.9; AR.x = 0.7; EL.x = -0.2; ER.x = -0.3; C.x += 0.6; Hd.x -= 0.3;
+      this.hips.o.position.y = this.hipY - 0.14;
+    }
     if (this.hitT > 0) { this.hitT -= dt; C.x -= this.hitT * 1.2; }
   }
 }
@@ -246,7 +265,7 @@ function staff(p, glowCol = 0x6ab8ff) {
   p.add(G.cyl(0.022, 0.028, 1.55, 0, -0.95, 0.02), 0x4a3020);
   p.add(G.tor(0.05, 0.015, 0, 0.55, 0.02), 0xb89048, 'metal');
   for (let i = 0; i < 3; i++) p.add(G.cone(0.025, 0.14, Math.cos(i * 2.1) * 0.045, 0.56, 0.02 + Math.sin(i * 2.1) * 0.045, 5).rotateZ(Math.cos(i * 2.1) * 0.2), 0x4a3020);
-  p.add(new THREE.OctahedronGeometry(0.075, 0).scale(1, 1.6, 1).translate(0, 0.72, 0.02), glowCol, 'glow', 3.2);
+  p.add(new THREE.OctahedronGeometry(0.075, 0).scale(1, 1.6, 1).translate(0, 0.72, 0.02), glowCol, 'glow', 2.1);
 }
 
 export const LOOKS = {
@@ -258,8 +277,15 @@ export const LOOKS = {
     c.head.add(G.cone(0.07, 0.16, 0, 0.36, -0.15, 8).rotateX(-0.9), 0x252b48);
     c.chest.add(G.tor(0.17, 0.05, 0, 0.2, 0.0), 0x8a2a32);
     c.chest.add(G.box(0.1, 0.22, 0.04, 0.05, 0.25, 0.14).rotateZ(0.15), 0x8a2a32);
-    c.cape.add(G.box(0.5, 0.95, 0.04, 0, -0.45, -0.02).scale(1, 1, 1), 0x252b48);
+    c.cape.add(G.box(0.5, 0.95, 0.04, 0, -0.45, -0.02).scale(1, 1, 1), 0x2b3566);
     c.cape.add(G.box(0.46, 0.92, 0.02, 0, -0.45, 0.01), 0x4a2a4a);
+    c.cape.add(G.box(0.52, 0.05, 0.05, 0, -0.93, -0.02), 0xc8a050, 'metal');
+    { // croissant de lune brodé au dos
+      const pts = [];
+      for (let i = 0; i <= 16; i++) { const t = 0.938 + (5.345 - 0.938) * i / 16; pts.push(new THREE.Vector2(Math.cos(t) * 0.11, Math.sin(t) * 0.11)); }
+      for (let i = 0; i <= 16; i++) { const t = 4.88 - (4.88 - 1.403) * i / 16; pts.push(new THREE.Vector2(0.05 + Math.cos(t) * 0.09, Math.sin(t) * 0.09)); }
+      c.cape.add(new THREE.ShapeGeometry(new THREE.Shape(pts)).rotateZ(0.5).rotateY(Math.PI).translate(0, -0.33, -0.046), 0xbfcaff, 'glow', 0.95);
+    }
     c.hips.add(G.box(0.1, 0.12, 0.06, 0.15, 0.0, 0.12), 0x5a3a20);
     staff(c.elbowR, 0x7ac8ff);
     c.staffTip = new THREE.Object3D(); c.staffTip.position.set(0, 0.72, 0.02); c.elbowR.o.add(c.staffTip);
@@ -472,18 +498,24 @@ export class Shade {
     this.root = new THREE.Group();
     const s = boss ? 1.6 : 1;
     const b = new Part(this.root, 0, 0, 0);
-    const pts = [[0.0, 1.75], [0.16, 1.7], [0.24, 1.5], [0.3, 1.1], [0.38, 0.6], [0.48, 0.15]];
-    b.add(G.lathe(pts, 12), 0x161226, 'shade');
-    // lambeaux
-    for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; b.add(new THREE.ConeGeometry(0.11, 0.5, 4).rotateX(Math.PI).translate(Math.sin(a) * 0.42, -0.06, Math.cos(a) * 0.42), 0x120e20, 'shade'); }
-    // capuche
-    b.add(G.sph(0.25, 0, 1.75, -0.02, 1, 1.15, 1.05), 0x1a1530, 'shade');
-    b.add(G.sph(0.18, 0, 1.73, 0.1, 1, 1.1, 0.7), 0x020205);
-    for (const x of [-0.07, 0.07]) b.add(G.sph(0.035, x, 1.76, 0.22, 1.3, 0.8, 0.5), boss ? 0xff6a3a : 0x9a7aff, 'glow', 5);
+    const pts = [[0.0, 1.52], [0.2, 1.48], [0.3, 1.1], [0.38, 0.6], [0.5, 0.12]];
+    b.add(G.lathe(pts, 12), 0x120e1e, 'shade');
+    // lambeaux effilochés
+    const rr = mulberry32(boss ? 31 : 17);
+    for (let i = 0; i < 11; i++) {
+      const a = i / 11 * Math.PI * 2 + rr() * 0.3, h = 0.5 + rr() * 0.45;
+      b.add(new THREE.ConeGeometry(0.085, h, 4).rotateX(Math.PI).rotateZ((rr() - 0.5) * 0.5).translate(Math.sin(a) * 0.44, 0.12 - h / 2, Math.cos(a) * 0.44), 0x0e0a18, 'shade');
+    }
+    // capuche pointue rabattue vers l'arrière
+    const hood = G.lathe([[0, 2.28], [0.07, 2.12], [0.19, 1.95], [0.27, 1.76], [0.29, 1.58], [0.25, 1.45], [0.32, 1.36]], 12);
+    { const P = hood.attributes.position; for (let i = 0; i < P.count; i++) { const y = P.getY(i); if (y > 1.85) P.setZ(i, P.getZ(i) - (y - 1.85) * 0.9); } hood.computeVertexNormals(); }
+    b.add(hood, 0x171226, 'shade');
+    b.add(G.sph(0.17, 0, 1.67, 0.13, 1, 1.2, 0.55), 0x000000, 'glow', 1);
+    for (const x of [-0.065, 0.065]) b.add(G.sph(0.034, x, 1.7, 0.215, 1.35, 0.75, 0.5), boss ? 0xff6a3a : 0xb08aff, 'glow', 5);
     this.arms = [new Part(b.o, 0.32, 1.35, 0.05), new Part(b.o, -0.32, 1.35, 0.05)];
     for (const [i, a] of this.arms.entries()) {
       a.add(G.cap(0.06, 0.5, 0, -0.3, 0), 0x161226, 'shade');
-      for (let k = 0; k < 3; k++) a.add(G.cone(0.02, 0.18, (k - 1) * 0.04, -0.72, 0.03, 4).rotateX(Math.PI), 0x9a7aff, 'glow', 1.2);
+      for (let k = 0; k < 3; k++) a.add(new THREE.ConeGeometry(0.02, 0.2, 4).rotateX(Math.PI).rotateZ((k - 1) * 0.25).translate((k - 1) * 0.045, -0.68, 0.03), 0x9a7aff, 'glow', 1.4);
       a.o.rotation.z = i === 0 ? 0.3 : -0.3;
     }
     for (const p of [b, ...this.arms]) p.build();

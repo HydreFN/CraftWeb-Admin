@@ -52,7 +52,7 @@ varying vec3 vCol; varying float vA;
 void main(){
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mvPosition;
-  vCol = color; vA = alpha;
+  vCol = color; vA = alpha * smoothstep(0.6, 3.0, -mvPosition.z); // pas de nuage collé à l'objectif
   gl_PointSize = clamp(size * uScale / max(-mvPosition.z, 0.3), 0.0, 256.0);
   #include <fog_vertex>
 }`;
