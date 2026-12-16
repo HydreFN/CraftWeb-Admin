@@ -5,14 +5,17 @@ import { Engine, LOOK } from './engine.js';
 import { heightAt, buildMapImage, roadWeightAt } from './terrain.js';
 import { W, collide, surfaceAt, segmentBlocked, addLight, addCircle, mushroomGeos, boxGeo, cylGeo, canopyAt } from './props.js';
 import { initCharMaterials, makeNPC, Chicken, Cat, Shade, Wisp, Colossus, faceTowards } from './characters.js';
+import { makePerson, preloadPeople, PEOPLE } from './people.js';
 import { Input } from './input.js';
 import { buildCave, CAVE, caveCeiling } from './cave.js';
 import { Audio } from './audio.js';
 import { UI } from './ui.js';
-import { dialogue, QUESTS, NPC_NAMES, SHOP, questObjective, questTarget, bark, tasteLine } from './quests.js';
+import { dialogue, QUESTS, NPC_NAMES, SHOPS, questObjective, questTarget, bark, tasteLine, questMark } from './quests.js';
+import { hubChoices, giftDue, hearts, byeLine, reactLine, CHATS } from './talk.js';
 import { damp, clamp, lerp, angleDamp, wrapAngle } from './util.js';
 
 const SKEY = 'ombrelune-settings-v1', GKEY = 'ombrelune-save-v1';
+const WAVERS = new Set(['grik', 'elara', 'faelan', 'nyssa', 'pikk', 'zogg']);
 const CAVE_REGION = { id: 'cave', name: 'Grotte des Échos', mood: 'mystic', test: () => false };
 const store = {
   get(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } },
@@ -34,6 +37,7 @@ function newState() {
     hp: 100, mp: 60, maxHp: 100, maxMp: 60, lvl: 1, xp: 0, gold: 15, shards: 0,
     potions: 2, ethers: 1, staffLvl: 0, charmLvl: 0, amulet: false, elixir: false, crown: false,
     spells: { astral: false }, quests: {}, flags: {}, picked: {}, seen: {}, time: 0, boss: 'dormant',
+    aff: {}, met: {}, gifts: {},
   };
 }
 
@@ -43,6 +47,7 @@ export class Game {
     this.settings = Object.assign({ quality: this.touch ? 1 : 2, sens: 1, invertY: false, fp: false, vol: { master: 0.8, music: 0.55, sfx: 0.8 } }, store.get(SKEY) || {});
     this.mode = 'loading';
     this.timers = [];
+    this.told = []; this.affCd = {}; this.chat = null;
     this.ui = new UI();
     this.audio = new Audio();
     this.audio.vol = { ...this.settings.vol };
@@ -452,6 +457,10 @@ export class Game {
       ['lucien', A.lucien, -Math.PI / 2, 'lute'], ['berthe', A.berthe, Math.PI / 2, 'feed'], ['gaspard', A.gaspard, Math.PI / 2, 'hammer'],
       ['margot', A.margot, 0, 'cane'], ['zephyrin', A.zephyrin, Math.PI, 'stir'], ['ysolde', A.ysolde, -Math.PI / 2, 'lantern'],
       ['aldric', A.aldric, Math.PI / 4, 'guard'], ['tobias', A.tobias, 0, 'fish'], ['sentinel', A.sentinel, 0, 'guard'],
+      // nouveaux habitants : marchand gobelin, rôdeuse elfe, couple d'elfes, petits gobelins
+      ['grik', this.spot(27.2, -12.6), -Math.PI / 2, 'idle'], ['elara', this.spot(10.5, 107.5), Math.PI + 0.5, 'idle'],
+      ['faelan', this.spot(-13.4, -7.4), Math.PI / 2, 'talk'], ['nyssa', this.spot(-12.0, -7.4), -Math.PI / 2, 'idle'],
+      ['pikk', this.spot(31.2, -6.4), Math.PI / 2 + 0.3, 'dance'], ['zogg', this.spot(32.6, -6.8), -Math.PI / 2 - 0.3, 'idle'],
     ];
     this.npcs = [];
     for (const [id, p, yaw, act] of defs) {
@@ -466,6 +475,7 @@ export class Game {
       c.setAction(act);
       this.scene.add(c.root);
       const n = { id, c, home: p.clone(), yaw0: y0, act, pos: c.root.position, talking: false };
+      if (['grik', 'elara', 'faelan', 'nyssa', 'pikk', 'zogg'].includes(id)) n.hidden = true; // nouveaux : visibles une fois leur modèle chargé
       this.npcs.push(n);
       if (id === 'ysolde') { const l = addLight(0, 0, 0, 0xffb060, 3.5, 8, 0.15, 2); l.dynamic = true; n.light = l; }
     }
@@ -478,16 +488,81 @@ export class Game {
       this.scene.add(c.root);
       const p0 = pts[0];
       c.root.position.set(p0[0], L.VILLAGE_Y, p0[1]);
-      this.npcs.push({ id: 'villager', c, path: pts, wp: 1, pos: c.root.position, home: c.root.position.clone(), yaw0: 0, act: 'idle', wait: 0, talking: false });
+      this.npcs.push({ id: 'villager', vspec: 'v' + (i + 1), c, path: pts, wp: 1, pos: c.root.position, home: c.root.position.clone(), yaw0: 0, act: 'idle', wait: 0, talking: false });
     });
+    this.buildMarks();
+    this.upgradeNPCs();
+  }
+  // marqueurs flottants au-dessus des habitants (« ! », « ? », cadeau d'amitié)
+  buildMarks() {
+    const badge = (glyph, fill, ink) => {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const x = c.getContext('2d');
+      x.beginPath(); x.arc(64, 64, 50, 0, Math.PI * 2);
+      const gr = x.createRadialGradient(64, 50, 4, 64, 64, 52); gr.addColorStop(0, '#ffe7a0'); gr.addColorStop(1, fill);
+      x.fillStyle = gr; x.fill(); x.lineWidth = 7; x.strokeStyle = 'rgba(30,20,10,.85)'; x.stroke();
+      x.fillStyle = ink; x.font = 'bold 76px Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(glyph, 64, 70);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+      return new THREE.SpriteMaterial({ map: t, color: new THREE.Color(1.15, 1.15, 1.15), transparent: true, depthWrite: false, fog: false });
+    };
+    this.markMats = { '!': badge('!', '#e08800', '#2a1600'), '?': badge('?', '#e08800', '#2a1600'), gift: badge('♥', '#f0508a', '#4a0820') };
+    for (const n of this.npcs) {
+      if (n.path) continue;
+      n.mark = new THREE.Sprite(this.markMats['!']); n.mark.scale.setScalar(0.5); n.mark.visible = false; n.mark.renderOrder = 5;
+      this.scene.add(n.mark);
+    }
+  }
+  updateMarks(dt) {
+    const S = this.S, P = this.player.pos;
+    if (!S) return;
+    this._markT = (this._markT || 0) - dt;
+    if (this._markT <= 0) {
+      this._markT = 0.5;
+      for (const n of this.npcs) if (n.mark) n.markKind = questMark(n.id, S) || (n.id !== 'sentinel' && giftDue(n.id, S) ? 'gift' : null);
+    }
+    const t = this.engine.time;
+    for (const n of this.npcs) {
+      const m = n.mark; if (!m) continue;
+      const d = n.pos.distanceTo(P);
+      m.visible = !!n.markKind && !n.hidden && !n.talking && d < 60 && (this.mode === 'play' || this.mode === 'panel');
+      if (!m.visible) continue;
+      m.material = this.markMats[n.markKind];
+      const h = n.c.headY || 2.1 * n.c.body.scale.y;
+      m.position.set(n.pos.x, n.pos.y + h + 0.45 + Math.sin(t * 2.2 + n.pos.x) * 0.07, n.pos.z);
+      m.scale.setScalar(0.62 + Math.min(d, 50) * 0.022);
+    }
+  }
+  spot(x, z) { return V(x, this.groundAt(x, z, 1e9), z); }
+  // habitants réalistes : les modèles 3D remplacent les silhouettes dès qu'ils sont chargés
+  async upgradeNPCs() {
+    try { await preloadPeople(); } catch (e) { console.warn('Modèles 3D indisponibles :', e && e.message); this.peopleFailed = true; for (const n of this.npcs) n.hidden = false; return; }
+    for (const n of this.npcs) {
+      const key = n.vspec || n.id;
+      if (!PEOPLE[key]) continue;
+      let p;
+      try { p = await makePerson(key); } catch (e) { console.warn('Personnage', key, e && e.message); n.hidden = false; continue; }
+      if (!p) continue;
+      const old = n.c;
+      p.root.position.copy(old.root.position); p.root.rotation.y = old.root.rotation.y;
+      if (n.id === 'tobias') {
+        const st = this.A.tobias; p.root.position.set(st.x - 0.5, this.groundAt(st.x - 0.5, st.z - 0.4), st.z - 0.4);
+        // la ligne descend jusqu'à la surface de la rivière
+        if (p.rod) { p.root.updateMatrixWorld(true); p.update(0); const tp = p.rod.tip.getWorldPosition(new THREE.Vector3()); p.setLine(clamp(tp.y - L.riverWaterY(tp.x) + 0.02, 0.6, 4)); n.rodTip = tp; }
+      }
+      this.scene.remove(old.root); this.scene.add(p.root);
+      n.c = p; n.pos = p.root.position; n.real = true; n.hidden = false;
+      p.setAction(n.talking ? 'talk' : n.act);
+    }
+    this.peopleReady = true;
   }
   updateNPCs(dt) {
     const P = this.player;
     for (const n of this.npcs) {
       const c = n.c, d = n.pos.distanceTo(P.pos);
-      c.root.visible = d < 110;
-      if (d > 110) continue;
+      c.root.visible = d < 110 && !n.hidden;
+      if (d > 110 || n.hidden) continue;
       let speed = 0;
+      if (n.alarmT > 0) { n.alarmT -= dt; n.wait = Math.max(n.wait || 0, n.alarmT); }
       if (n.path && !n.talking) {
         if (n.wait > 0) n.wait -= dt;
         else if (d > 2.2) {
@@ -501,7 +576,7 @@ export class Game {
       // villageois : un salut de la main au passage (et des acclamations après la victoire)
       if (n.path && this.S && this.S.boss === 'dead' && !n.talking && d < 45 && c.action === 'idle' && Math.random() < dt * 0.12) c.setAction('cheer');
       if (n.path) {
-        if (d < 5 && !n.waved && !n.talking) { n.waved = true; c.setAction('wave'); n.waveT = 1.8; }
+        if (d < 5 && !n.waved && !n.talking) { n.waved = true; if (c.wave) c.wave(1.8); else c.setAction('wave'); n.waveT = 1.8; n.wait = Math.max(n.wait, 1.8); }
         if (d > 14) n.waved = false;
         if (n.waveT > 0) { n.waveT -= dt; faceTowards(c.root, Math.atan2(P.pos.x - n.pos.x, P.pos.z - n.pos.z), dt, 5); if (n.waveT <= 0 && c.action === 'wave') c.setAction('idle'); }
       }
@@ -524,20 +599,26 @@ export class Game {
         if (c.tasting && !n.tasted) { n.tasted = true; if (d < 11 && this.mode === 'play' && (!this.bub || this.bub.n !== n)) this.say(n, tasteLine(), 3); }
         else if (!c.tasting) n.tasted = false;
       }
-      if (n.talking) { faceTowards(c.root, Math.atan2(P.pos.x - n.pos.x, P.pos.z - n.pos.z), dt, 6); c.lookTarget = 0; }
+      // salut de la main quand le héros approche (elfes, gobelins…)
+      if (!n.path && c.wave && WAVERS.has(n.id)) {
+        if (d < 6 && !n.waved && !n.talking && !n.lookNpc) { n.waved = true; c.wave(1.8); }
+        if (d > 16) n.waved = false;
+      }
+      if (n.talking || n.alarmT > 0) { faceTowards(c.root, Math.atan2(P.pos.x - n.pos.x, P.pos.z - n.pos.z), dt, 6); c.lookTarget = 0; }
       else if (!n.path) {
         faceTowards(c.root, n.yaw0, dt, 2);
-        if (d < 7) { const a = wrapAngle(Math.atan2(P.pos.x - n.pos.x, P.pos.z - n.pos.z) - c.root.rotation.y); c.lookTarget = clamp(a, -1.1, 1.1); }
+        const tg = n.lookNpc ? n.lookNpc.pos : d < 7 ? P.pos : null;
+        if (tg) { const a = wrapAngle(Math.atan2(tg.x - n.pos.x, tg.z - n.pos.z) - c.root.rotation.y); c.lookTarget = clamp(a, -1.1, 1.1); }
         else c.lookTarget = 0;
       }
       c.update(dt, speed, true);
-      if (n.light) { c.elbowL.o.getWorldPosition(_v); Object.assign(n.light, { x: _v.x, y: _v.y - 0.45, z: _v.z }); }
+      if (n.light) { c.elbowL.o.getWorldPosition(_v); Object.assign(n.light, { x: _v.x, y: _v.y - (n.real ? 0 : 0.45), z: _v.z }); }
     }
   }
 
   // bulles de paroles au passage
-  say(n, text, dur = 3.6) {
-    this.bub = { n, t: dur };
+  say(n, text, dur = 3.6, far = 14) {
+    this.bub = { n, t: dur, far };
     this.bubbleEl.textContent = text; this.bubbleEl.classList.remove('hide');
     n.bubCd = this.engine.time + 24 + Math.random() * 12;
   }
@@ -545,12 +626,13 @@ export class Game {
     const P = this.player.pos, el = this.bubbleEl;
     if (this.bub) {
       const n = this.bub.n; this.bub.t -= dt;
-      if (this.bub.t <= 0 || this.mode !== 'play' || n.talking || n.pos.distanceTo(P) > 14) { this.bub = null; el.classList.add('hide'); return; }
-      const s = this.screen(_v.set(n.pos.x, n.pos.y + 2.1 * n.c.body.scale.y, n.pos.z));
+      if (this.bub.t <= 0 || this.mode !== 'play' || n.talking || n.pos.distanceTo(P) > this.bub.far) { this.bub = null; el.classList.add('hide'); return; }
+      const s = this.screen(_v.set(n.pos.x, n.pos.y + (n.c.headY || 2.1 * n.c.body.scale.y), n.pos.z));
       if (s) { el.style.left = s.x + 'px'; el.style.top = s.y + 'px'; el.style.visibility = 'visible'; } else el.style.visibility = 'hidden';
       return;
     }
     if (this.mode !== 'play') return;
+    if (this.updateChat(dt)) return;
     this._bubT = (this._bubT || 0) - dt;
     if (this._bubT > 0) return;
     this._bubT = 0.6;
@@ -572,23 +654,50 @@ export class Game {
     const P = this.player;
     P.yaw = Math.atan2(n.pos.x - P.pos.x, n.pos.z - P.pos.z);
     this.dialogCam = { yaw: wrapAngle(P.yaw + Math.PI + 0.55), yawFP: wrapAngle(P.yaw + Math.PI) };
-    const lines = dialogue(n.id, this.S, this);
+    if (this.chat) this.endChat();
+    const S = this.S, friend = !n.path && n.id !== 'sentinel';
+    const first = !S.met[n.id];
+    const lines = dialogue(n.id, S, this);
+    S.met[n.id] = true;
+    // cadeau d'amitié, puis sujets de conversation (nouvelles, confidences, au revoir)
+    let last = lines[lines.length - 1];
+    this.gift = null;
+    if (friend && !last.choices) { const g = giftDue(n.id, S); if (g) { this.gift = g; lines.push(last = { t: g.t, act: 'gift' }); } }
+    const topics = hubChoices(n.id, S, this.told);
+    let hub = false;
+    if (!last.choices) { last.choices = topics; hub = true; }
+    else if (last.choices.some((c) => c.act === 'shop')) { last.choices.splice(1, 0, ...topics.slice(0, -1)); hub = true; }
     this.ui.dialog(NPC_NAMES[n.id] || 'Villageois', lines, {
+      hearts: friend ? hearts(S.aff[n.id] || 0) : -1,
       onAct: (a) => this.dialogAct(a, n),
       onBlip: () => this.audio.play('talk'),
       onEnd: () => {
         n.talking = false; n.c.setAction(n.act);
         this.dialogCam = null;
         if (this.mode === 'dialog') this.mode = 'play';
+        if (friend) this.addAff(n.id, 1);
         if (this.pendingShop) { this.pendingShop = false; this.openPanel('shop'); }
+        else if (hub) { this.say(n, byeLine(n.id), 2.6); if (n.c.wave) n.c.wave(1.6); }
         this.save();
       },
     });
+    if (first && n.c.wave) n.c.wave(1.8);
+  }
+  // amitié : +1 par conversation (au plus une fois par minute et demie), +2 par quête rendue
+  addAff(id, k, force = false) {
+    const S = this.S, T = this.engine.time;
+    if (!force && (this.affCd[id] || -1e9) > T) return;
+    if (!force) this.affCd[id] = T + 90;
+    const h0 = hearts(S.aff[id] || 0);
+    S.aff[id] = (S.aff[id] || 0) + k;
+    const h1 = hearts(S.aff[id]);
+    if (h1 > h0) { this.ui.toast(`Amitié avec <b>${(NPC_NAMES[id] || '').split(/[,]| le | la | l’/)[0]}</b> ${'♥'.repeat(h1)}`, 4); this.audio.play('ui'); }
   }
   dialogAct(a, n) {
     const S = this.S, q = S.quests;
     const start = (id) => { if (!q[id]) { q[id] = { step: 0, done: false }; this.ui.toast(`Nouvelle quête : <b>${QUESTS[id].title}</b>`, 5); this.audio.play('quest'); } };
-    const finish = (id) => { if (q[id] && !q[id].done) { q[id].done = true; this.ui.banner('Quête accomplie', QUESTS[id].title); this.audio.play('quest'); } };
+    const GIVER = { main1: 'zephyrin', main2: 'zephyrin', main3: 'ysolde', main4: 'aldric', hens: 'berthe', cat: 'margot', shades: 'aldric' };
+    const finish = (id) => { if (q[id] && !q[id].done) { q[id].done = true; this.ui.banner('Quête accomplie', QUESTS[id].title); this.audio.play('quest'); if (GIVER[id]) this.addAff(GIVER[id], 2, true); } };
     switch (a) {
       case 'startMain1': start('main1'); break;
       case 'startMain2': if (!q.main1) q.main1 = { step: 0, done: false }; finish('main1'); start('main2'); this.updateMain2(); break;
@@ -605,7 +714,19 @@ export class Game {
       case 'startShards': start('shards'); if (S.shards >= 10) q.shards.step = 1; break;
       case 'finishShards': finish('shards'); this.openGate(true, false); this.gainXP(80); break;
       case 'askTobias': S.flags.askedTobias = true; if (q.main2 && q.main2.step === 0 && (S.flags.mushrooms || 0) >= 3) q.main2.step = 1; break;
-      case 'shop': this.pendingShop = true; break;
+      case 'shop': this.pendingShop = true; this.shopKind = n.id === 'grik' ? 'grik' : 'gaspard'; break;
+      case 'gift': {
+        const g = this.gift; if (!g) break;
+        this.gift = null; S.gifts[n.id] = g.tier;
+        const got = [];
+        if (g.gold) { this.addGold(g.gold); got.push(`${g.gold} pièces`); }
+        if (g.potions) { S.potions += g.potions; got.push(`${g.potions} potion${g.potions > 1 ? 's' : ''} de soin`); }
+        if (g.ethers) { S.ethers += g.ethers; got.push(`${g.ethers} éther${g.ethers > 1 ? 's' : ''}`); }
+        if (g.xp) { this.gainXP(g.xp); got.push(`${g.xp} XP`); }
+        this.ui.toast(`Cadeau d’amitié : <b>${got.join(', ')}</b>`, 5); this.audio.play('quest');
+        if (n.c.gesture) n.c.gesture('PickUp_Table', 1.4);
+        break;
+      }
       default: break;
     }
     this.refreshWorld();
@@ -857,6 +978,7 @@ export class Game {
     const hd = (q) => Math.hypot(q.x - P.pos.x, q.z - P.pos.z);
     let best = null, bd = 1e9;
     for (const n of this.npcs) {
+      if (n.hidden) continue;
       const d = hd(n.pos);
       if (d < 3.2 && d < bd && Math.abs(n.pos.y - P.pos.y) < 2.5) { best = { kind: 'npc', n, label: `Parler à ${(NPC_NAMES[n.id] || 'Villageois').split(',')[0]}` }; bd = d; }
     }
@@ -1120,14 +1242,74 @@ export class Game {
     sp.position.copy(start); this.scene.add(sp);
     const light = addLight(start.x, start.y, start.z, kind === 'fire' ? 0xff8a3a : 0x7ac8ff, kind === 'fire' ? 6 : 3.5, 9, 0, 8); light.dynamic = true;
     this.projs.push({ kind, pos: start, vel, target, sp, light, life: 2.2, dmg: kind === 'fire' ? this.fireDamage() : this.boltDamage(), friendly: true });
+    this.npcReact(P.pos, kind === 'fire' ? 7 : 5);
     this.audio.play(kind === 'fire' ? 'fire' : 'bolt');
   }
   novaDamage() { return this.fireDamage() * 0.9; }
+  // les habitants sursautent et protestent quand on lance un sort près d'eux
+  npcReact(p, r) {
+    const T = this.engine.time;
+    let best = null, bd = r;
+    for (const n of this.npcs) {
+      if (n.hidden || n.talking || n.id === 'sentinel') continue;
+      const d = Math.hypot(n.pos.x - p.x, n.pos.z - p.z);
+      if (d > r || Math.abs(n.pos.y - p.y) > 3 || (n.reactCd || 0) > T) continue;
+      n.reactCd = T + 6; n.alarmT = 2.2;
+      if (n.c.hit && !(n.c.spec && n.c.spec.sit)) n.c.hit();
+      if (d < bd) { bd = d; best = n; }
+    }
+    if (best && (!this.bub || this.bub.n !== best)) { if (this.chat) this.endChat(); this.say(best, reactLine(best.id), 2.6); }
+  }
+  // discussions entre habitants : répliques alternées dans les bulles
+  updateChat(dt) {
+    const P = this.player.pos, T = this.engine.time;
+    let ch = this.chat;
+    if (!ch) {
+      if (this.bub) return false;
+      this._chatT = (this._chatT || 0) - dt;
+      if (this._chatT > 0) return false;
+      this._chatT = 1;
+      for (const c of CHATS) {
+        if ((c.cd || 0) > T) continue;
+        const ns = c.ids.map((id) => this.npcs.find((q) => q.id === id));
+        if (ns.some((q) => !q || q.hidden || q.talking)) continue;
+        let mx = 0, mz = 0; for (const q of ns) { mx += q.pos.x / ns.length; mz += q.pos.z / ns.length; }
+        const d = Math.hypot(P.x - mx, P.z - mz);
+        if (d > 13 || d < 1.5) continue;
+        const ok = c.scripts.filter((sc, i) => i !== c.last && (!sc.when || sc.when(this.S)));
+        if (!ok.length) continue;
+        const sc = ok[Math.floor(Math.random() * ok.length)];
+        c.last = c.scripts.indexOf(sc); c.cd = T + 50 + Math.random() * 30;
+        const by = {}; c.ids.forEach((id, i) => { by[id] = ns[i]; });
+        ch = this.chat = { by, ns, lines: sc.lines || sc, i: -1, gap: 0.2 };
+        break;
+      }
+      if (!ch) return false;
+    }
+    if (this.mode !== 'play' || ch.ns.some((q) => q.talking) || ch.ns.every((q) => q.pos.distanceTo(P) > 20)) { this.endChat(); return false; }
+    if (this.bub) return true;
+    ch.gap -= dt; if (ch.gap > 0) return true;
+    if (++ch.i >= ch.lines.length) { this.endChat(); return false; }
+    const [who, text] = ch.lines[ch.i], sp = ch.by[who];
+    for (const q of ch.ns) {
+      q.c.setAction(q === sp ? 'talk' : (q.act === 'talk' ? 'idle' : q.act));
+      q.lookNpc = q === sp ? (ch.ns.find((o) => o !== sp)) : sp;
+    }
+    this.say(sp, text, 1.9 + text.length * 0.045, 20);
+    ch.gap = 0.35;
+    return true;
+  }
+  endChat() {
+    const ch = this.chat; if (!ch) return;
+    for (const q of ch.ns) { q.lookNpc = null; if (!q.talking) q.c.setAction(q.act); }
+    this.chat = null;
+  }
   castNova() {
     const P = this.player, S = this.S;
     if (!S.spells.nova || P.cd3 > 0) return;
     if (S.mp < 30) { this.ui.toast('Pas assez de magie.'); return; }
     S.mp -= 30; P.cd3 = 7;
+    this.npcReact(P.pos, 9);
     P.char.setAction('cast2');
     if (this.vm) this.vm.kick = 1.5;
     const E = this.engine, cx = P.pos.x, cy = P.pos.y, cz = P.pos.z;
@@ -1286,7 +1468,7 @@ export class Game {
     }
     this.ui.stats(S);
   }
-  addGold(n) { this.S.gold += n; this.audio.play('coin'); this.ui.stats(this.S); }
+  addGold(n) { if (this.S.flags.lucky && n > 0) n = Math.round(n * 1.25); this.S.gold += n; this.audio.play('coin'); this.ui.stats(this.S); }
   useItem(kind) {
     const S = this.S;
     if (kind === 'potion') {
@@ -1303,14 +1485,16 @@ export class Game {
     this.ui.stats(S);
   }
   buy(id) {
-    const S = this.S, it = SHOP.find((x) => x.id === id);
+    const S = this.S, it = (SHOPS[this.shopKind] || SHOPS.gaspard).find((x) => x.id === id);
     if (!it) return;
-    const lvl = id === 'staff' ? S.staffLvl : id === 'charm' ? S.charmLvl : 0;
+    const lvl = id === 'staff' ? S.staffLvl : id === 'charm' ? S.charmLvl : id === 'lucky' ? (S.flags.lucky ? 1 : 0) : 0;
     if (it.max && lvl >= it.max) return;
     const price = it.price * (it.max ? lvl + 1 : 1);
     if (S.gold < price) { this.ui.toast('Pas assez d’or.'); return; }
     S.gold -= price;
     if (id === 'potion') S.potions++;
+    else if (id === 'potion2') S.potions += 2;
+    else if (id === 'lucky') S.flags.lucky = true;
     else if (id === 'ether') S.ethers++;
     else if (id === 'staff') S.staffLvl++;
     else if (id === 'charm') { S.charmLvl++; this.recalc(); S.hp = S.maxHp; }
@@ -1961,6 +2145,7 @@ export class Game {
       E.adaptResolution(dt);
     }
     this.updateNPCs(dt);
+    this.updateMarks(dt);
     this.updateBubbles(dt);
     this.updateFestival(this.mode === 'photo' ? 0 : dt);
     this.updateItems(dt);

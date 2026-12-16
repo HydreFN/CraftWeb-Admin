@@ -579,7 +579,7 @@ export function makeNPC(kind, variant = 0, scale = 1) {
   if (kind === 'margot') o.scale = 0.9;
   if (kind === 'gaspard') o.scale = 1.08;
   const c = new Humanoid(o);
-  LOOKS[kind](c, variant);
+  (LOOKS[kind] || LOOKS.villager)(c, variant);
   c.finish();
   c.kind = kind;
   return c;

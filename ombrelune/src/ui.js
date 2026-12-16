@@ -1,5 +1,5 @@
 // Interface : chargement, titre, HUD, dialogues, panneaux (journal, inventaire, carte, options, boutique), mini-carte
-import { QUESTS, questObjective, SHOP } from './quests.js';
+import { QUESTS, questObjective, SHOPS, NPC_NAMES } from './quests.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -100,11 +100,13 @@ export class UI {
   }
 
   // ---------- dialogue ----------
-  dialog(name, lines, { onAct, onBlip, onEnd } = {}) {
+  dialog(name, lines, { onAct, onBlip, onEnd, hearts = -1 } = {}) {
     const d = this.el.dlg;
     d.classList.remove('hide');
     document.body.classList.add('talking');
-    d.querySelector('.who').textContent = name;
+    const who = d.querySelector('.who');
+    who.textContent = name;
+    if (hearts >= 0) { const h = document.createElement('span'); h.className = 'aff'; h.title = 'Amitié'; h.innerHTML = '♥'.repeat(hearts) + '<i>' + '♥'.repeat(3 - hearts) + '</i>'; who.appendChild(h); }
     this.dlgState = { queue: [...lines], txtEl: d.querySelector('.txt'), chEl: d.querySelector('.ch'), nx: d.querySelector('.nx'), onAct, onBlip, onEnd, typing: false, full: '', shown: 0, blip: 0, line: null };
     this.nextLine();
   }
@@ -125,6 +127,7 @@ export class UI {
     const line = s.line;
     if (line.choices) {
       s.chEl.innerHTML = '';
+      s.chEl.classList.toggle('row', line.choices.length <= 3 && line.choices.every((c) => c.t.length <= 22));
       line.choices.forEach((c, i) => {
         const b = document.createElement('button');
         b.textContent = c.t;
@@ -163,7 +166,7 @@ export class UI {
   openPanel(tab, G) {
     this.panelOpen = tab; this.G = G;
     this.el.panel.classList.remove('hide');
-    const tabs = tab === 'shop' ? [['shop', 'Boutique de Gaspard', 'coin']] : [['journal', 'Journal', 'book'], ['inventory', 'Sac', 'bag'], ['map', 'Carte', 'map'], ['options', 'Options', 'gear']];
+    const tabs = tab === 'shop' ? [['shop', G.shopKind === 'grik' ? 'Échoppe de Grik' : 'Boutique de Gaspard', 'coin']] : [['journal', 'Journal', 'book'], ['inventory', 'Sac', 'bag'], ['map', 'Carte', 'map'], ['options', 'Options', 'gear']];
     this.el.tabs.innerHTML = tabs.map(([id, n, ic]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${ico(ic)}${n}</button>`).join('') + `<button class="x" data-tab="close" aria-label="Fermer">${ico('x')}</button>`;
     this.el.tabs.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { G.audio.play('ui'); if (b.dataset.tab === 'close') G.closePanel(); else this.openPanel(b.dataset.tab, G); }));
     this.renderPanel();
@@ -220,7 +223,8 @@ export class UI {
           <kbd>Tactile</kbd><span>Pouce gauche pour marcher, glisser à droite pour regarder, pincer pour zoomer</span>
         </div>
         <div class="opt" style="border:0;margin-top:12px"><label>Partie</label><button class="btn small" id="oR">Recommencer depuis le début</button></div>
-        <p style="color:var(--mute);font-size:14px">La partie est sauvegardée automatiquement dans ce navigateur.</p>`;
+        <p style="color:var(--mute);font-size:14px">La partie est sauvegardée automatiquement dans ce navigateur.</p>
+        <p style="color:var(--mute);font-size:13px">Habitants : modèles 3D et animations de Quaternius (CC0 et licence Quaternius), adaptés pour Ombrelune.</p>`;
       $('oQ').value = String(o.quality); $('oS').value = o.sens; $('oI').value = o.invertY ? '1' : '0';
       $('oV').value = o.vol.master; $('oM').value = o.vol.music; $('oX').value = o.vol.sfx;
       $('oQa').addEventListener('click', () => G.setQuality(Number($('oQ').value)));
@@ -231,11 +235,11 @@ export class UI {
       let armed = false;
       $('oR').addEventListener('click', (e) => { if (!armed) { armed = true; e.target.textContent = 'Confirmer : tout effacer ?'; return; } G.resetGame(); });
     } else if (tab === 'shop') {
-      body.innerHTML = `<p style="margin-top:0">Votre bourse : ${ico('coin', 'color:var(--gold)')} <b style="color:var(--gold)">${S.gold}</b> pièces</p><div class="grid">${SHOP.map((it) => {
-        const lvl = it.id === 'staff' ? S.staffLvl : it.id === 'charm' ? S.charmLvl : 0;
+      body.innerHTML = `<p style="margin-top:0">Votre bourse : ${ico('coin', 'color:var(--gold)')} <b style="color:var(--gold)">${S.gold}</b> pièces</p><div class="grid">${(SHOPS[G.shopKind] || SHOPS.gaspard).map((it) => {
+        const lvl = it.id === 'staff' ? S.staffLvl : it.id === 'charm' ? S.charmLvl : it.id === 'lucky' ? (S.flags.lucky ? 1 : 0) : 0;
         const maxed = it.max && lvl >= it.max;
         const price = it.price * (it.max ? lvl + 1 : 1);
-        return `<div class="it"><div class="ico" style="color:${{ potion: '#ff8fa0', ether: '#7aa8ff', staff: '#bfe3ff', charm: '#ff8fa0' }[it.id]}">${ico({ potion: 'flask', ether: 'drop', staff: 'bolt', charm: 'heart' }[it.id])}</div><div><b>${esc(it.name)}</b><small>${esc(it.desc)}${it.max ? ` Niveau ${lvl}/${it.max}.` : ''}</small></div>${maxed ? '<small class="act">Maximum</small>' : `<button class="btn small act" data-buy="${it.id}" ${S.gold < price ? 'disabled style="opacity:.45"' : ''}>${price} or</button>`}</div>`;
+        return `<div class="it"><div class="ico" style="color:${{ potion: '#ff8fa0', potion2: '#ff8fa0', ether: '#7aa8ff', staff: '#bfe3ff', charm: '#ff8fa0', lucky: '#f6c770' }[it.id]}">${ico({ potion: 'flask', potion2: 'flask', ether: 'drop', staff: 'bolt', charm: 'heart', lucky: 'coin' }[it.id])}</div><div><b>${esc(it.name)}</b><small>${esc(it.desc)}${it.max ? ` Niveau ${lvl}/${it.max}.` : ''}</small></div>${maxed ? '<small class="act">Maximum</small>' : `<button class="btn small act" data-buy="${it.id}" ${S.gold < price ? 'disabled style="opacity:.45"' : ''}>${price} or</button>`}</div>`;
       }).join('')}</div>`;
       body.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => { G.buy(b.dataset.buy); this.renderPanel(); }));
     }

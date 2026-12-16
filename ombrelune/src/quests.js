@@ -3,6 +3,7 @@ export const NPC_NAMES = {
   lucien: 'Lucien le Barde', berthe: 'Berthe la Fermière', gaspard: 'Gaspard le Forgeron', margot: 'Margot l’Herboriste',
   zephyrin: 'Zéphyrin le Sorcier', ysolde: 'Ysolde, Gardienne du Phare', aldric: 'Sire Aldric', tobias: 'Tobias le Pêcheur',
   sentinel: 'La Sentinelle d’Astrelune', villager: 'Villageois',
+  grik: 'Grik le Colporteur', elara: 'Elara, Rôdeuse elfe', faelan: 'Faelan l’Elfe', nyssa: 'Nyssa l’Elfe', pikk: 'Pikk le Gobelin', zogg: 'Zogg le Gobelin',
 };
 
 export const QUESTS = {
@@ -48,7 +49,7 @@ export function questTarget(S, id) {
 
 // Dialogues : renvoie une liste de répliques { t: texte, who?: id, choices?: [{t, then?: [...], act?: 'id'}], act?: 'id' }
 export function dialogue(id, S, G) {
-  const q = S.quests, f = S.flags;
+  const q = S.quests, f = S.flags, met = !!(S.met && S.met[id]);
   const has = (k) => q[k] && !q[k].done, done = (k) => q[k] && q[k].done;
   switch (id) {
     case 'lucien': {
@@ -159,6 +160,21 @@ export function dialogue(id, S, G) {
       if (has('shards')) return [{ t: `Vous portez ${S.shards} éclat${S.shards > 1 ? 's' : ''} sur 10. Cherchez encore. Les étoiles ne mentent pas.` }];
       return [{ t: 'La Citadelle vous est ouverte, Porteur d’Étoiles.' }];
     }
+    case 'grik': return [
+      { t: !met ? 'Psst ! Hé, la grande perche ! Oui, vous ! Grik, colporteur, pour vous servir. Grik a des merveilles, des vraies, pas volées… presque.' : pick(['Ah, le client préféré de Grik ! Enfin… le seul client de Grik cette semaine.', 'Grik vend, Grik achète pas. Grik a des principes.', 'Revoilà la grande perche ! Grik a gardé les meilleurs trucs pour vous.']) },
+      { t: 'Alors, on regarde, on touche avec les yeux, on paye avec les pièces ?', choices: [{ t: 'Voir l’échoppe', act: 'shop' }, { t: 'Pas aujourd’hui.', then: [{ t: 'Pfff. Les humains… Revenez quand vos poches seront plus lourdes !' }] }] },
+    ];
+    case 'elara': {
+      if (done('main4')) return [{ t: 'La forêt respire enfin. Les lucioles sont revenues par milliers. Les elfes se souviendront de vous, Errant.' }];
+      return [
+        { t: !met ? 'Doucement… la forêt écoute. Je suis Elara, rôdeuse des Bois-Lumière.' : pick(['Encore vous ? Les arbres disent que vous marchez plus légèrement qu’avant.', 'Vous revoilà. La forêt commence à reconnaître votre pas.']) },
+        { t: f.mushrooms >= 3 || !has('main2') ? 'Méfiez-vous des feux follets entre les troncs : ils aiment égarer les voyageurs vers les ruines.' : 'Les champignons luminescents poussent au pied des grands arbres. Le bleu se cache à l’ouest du chemin, le rose à l’est, le vert tout au sud.' },
+      ];
+    }
+    case 'faelan': return [...(met ? [] : [{ t: 'Un humain qui prend le temps de parler aux elfes ? Voilà qui est rare. Faelan, d’Astrelune.' }]), { t: pick(['Nos ancêtres ont construit la Citadelle avec les humains, avant que le vortex ne s’ouvre. Aujourd’hui, plus personne n’ose en franchir la porte.', 'Nyssa prétend que les étoiles tombées chantent la nuit. Je ne l’ai jamais entendu… mais je n’écoute pas assez, dit-elle.', 'Les elfes vivent longtemps, Errant. Assez pour voir les mêmes erreurs se répéter.']) }];
+    case 'nyssa': return [...(met ? [] : [{ t: 'Bonsoir ! Ne faites pas attention à Faelan, il boude depuis un siècle. Moi, c’est Nyssa.' }]), { t: pick(['Écoutez… les Éclats d’Étoile chantent. Il y en a dix, éparpillés dans le royaume. La Sentinelle les attend.', 'J’ai vu une lueur derrière la cascade, tout au bout de la gorge. Une grotte, peut-être ?', 'Faelan est un grincheux. Mais un grincheux qui connaît chaque étoile par son nom.']) }];
+    case 'pikk': return [...(met ? [] : [{ t: 'Hé hé ! Une grande perche ! Pikk, c’est Pikk. Pikk danse. Tu danses ?' }]), { t: pick(['Hé hé ! Pikk a trouvé une pièce dans la fontaine ! Pikk la garde. Pikk est riche !', 'Zogg dit que le géant de pierre mange les gobelins. Pikk dit que Zogg ment. Pikk espère.', 'Tu danses ? Pikk danse. Zogg danse mal. Pikk danse bien.']) }];
+    case 'zogg': return [...(met ? [] : [{ t: 'Grrr… Zogg te surveille, la grande perche. …Zogg, c’est le nom. Bonjour.' }]), { t: pick(['Zogg pas parler aux grands. …Bon, Zogg parle un peu.', 'Grik, c’est l’oncle de Zogg. Il vend des trucs. Les trucs viennent de… nulle part. Voilà.', 'La nuit, les Ombres du cimetière hurlent. Zogg hurle plus fort. Elles partent.']) }];
     case 'villager': return [{ t: pick(['Belle nuit, n’est-ce pas ? Toutes les nuits sont belles, ici. Il n’y a que ça, des nuits.', 'Vous avez goûté la soupe de l’auberge du Corbeau Bleu ? Moi non plus. On dit qu’elle chante.', 'Ne vous approchez pas de la Citadelle sans raison. La Sentinelle ne plaisante pas.', 'Mes chandelles s’éteignent toutes seules quand le vortex tourne trop vite.', 'Bonne route, voyageur !']) }];
     default: return [{ t: '…' }];
   }
@@ -166,13 +182,37 @@ export function dialogue(id, S, G) {
 
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
-// articles de la boutique de Gaspard
-export const SHOP = [
-  { id: 'potion', name: 'Potion de soin', desc: 'Rend 60 points de vie.', price: 20 },
-  { id: 'ether', name: 'Éther bleu', desc: 'Rend 60 points de magie.', price: 15 },
-  { id: 'staff', name: 'Renforcer le bâton', desc: '+25 % de dégâts magiques (3 niveaux).', price: 60, max: 3 },
-  { id: 'charm', name: 'Talisman de fer', desc: '+25 points de vie maximum (2 niveaux).', price: 50, max: 2 },
-];
+// marqueur au-dessus d'un habitant : « ! » nouvelle quête, « ? » quelqu'un vous attend
+export function questMark(id, S) {
+  const q = S.quests, f = S.flags, has = (k) => q[k] && !q[k].done;
+  switch (id) {
+    case 'lucien': return !q.main1 ? '!' : null;
+    case 'zephyrin': return has('main1') || (has('main2') && q.main2.step === 2) ? '?' : null;
+    case 'tobias': return has('main2') && !f.scale && !f.askedTobias ? '?' : null;
+    case 'ysolde': return has('main3') && q.main3.step === 0 ? '?' : null;
+    case 'aldric': return (has('main4') && q.main4.step === 0) || (has('shades') && q.shades.step === 1) ? '?' : !q.shades ? '!' : null;
+    case 'berthe': return !q.hens ? '!' : has('hens') && q.hens.step === 1 ? '?' : null;
+    case 'margot': return !q.cat ? '!' : has('cat') && q.cat.step === 1 ? '?' : null;
+    case 'sentinel': return !q.shards ? '!' : has('shards') && S.shards >= 10 ? '?' : null;
+    default: return null;
+  }
+}
+
+// boutiques : la forge de Gaspard et l'échoppe du gobelin Grik
+export const SHOPS = {
+  gaspard: [
+    { id: 'potion', name: 'Potion de soin', desc: 'Rend 60 points de vie.', price: 20 },
+    { id: 'ether', name: 'Éther bleu', desc: 'Rend 60 points de magie.', price: 15 },
+    { id: 'staff', name: 'Renforcer le bâton', desc: '+25 % de dégâts magiques (3 niveaux).', price: 60, max: 3 },
+    { id: 'charm', name: 'Talisman de fer', desc: '+25 points de vie maximum (2 niveaux).', price: 50, max: 2 },
+  ],
+  grik: [
+    { id: 'potion2', name: 'Lot de deux potions', desc: '« Presque neuves. » Rendent chacune 60 points de vie.', price: 34 },
+    { id: 'ether', name: 'Éther bleu (pas cher)', desc: 'Rend 60 points de magie. Grik jure qu’il n’est pas coupé.', price: 12 },
+    { id: 'lucky', name: 'Patte de lapin dorée', desc: '+25 % d’or ramassé. Le lapin ne l’a pas vendue de son plein gré.', price: 80, max: 1 },
+  ],
+};
+export const SHOP = SHOPS.gaspard;
 
 // petites phrases lancées au passage du héros (bulles)
 const BARKS = {
@@ -186,6 +226,12 @@ const BARKS = {
   tobias: ['Chut… ça mord !', '*bâille*', 'La rivière brille drôlement…'],
   sentinel: ['…', 'Nul ne passe sans la lumière des étoiles.'],
   villager: ['Belle nuit !', 'Bonsoir, voyageur !', 'Vous avez vu le ciel ?', 'Brrr, il fait frais.', 'Encore ces lucioles…', 'On dit qu’un géant dort sous la colline…'],
+  grik: ['Psst ! Bonnes affaires !', 'Grik a tout ! Presque tout.', 'Pas touche sans payer !', 'Hé hé hé…'],
+  elara: ['La forêt veille.', 'Marchez sans bruit.', 'Les feux follets mentent.'],
+  faelan: ['Les étoiles sont pâles, ce soir.', 'Hm. Un humain.'],
+  nyssa: ['Vous entendez les étoiles ?', 'Bonsoir, voyageur !'],
+  pikk: ['Hé hé ! Une pièce !', 'Pikk danse !', 'Attrape-moi !'],
+  zogg: ['Grrr… bonjour.', 'Zogg surveille.', 'Pas de magie ici !'],
 };
 const TASTE = ['*slurp*… Mmh ! Pas assez salé.', '*slurp*… Un soupçon de bave de crapaud…', '*slurp*… Parfait ! Euh… presque.'];
 export function bark(id, S) {

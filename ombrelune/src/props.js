@@ -697,9 +697,9 @@ export function oakGeos(seed = 2) {
     const pts = [base.clone(), base.clone().add(new THREE.Vector3(bx * 1.5, 1.2, bz * 1.5)), base.clone().add(new THREE.Vector3(bx * 3.2, 2.6 + r(), bz * 3.2))];
     parts.push(taperTube(pts, 0.3, 0.08, 4, 4));
     const s = new THREE.IcosahedronGeometry(1.7 + r() * 1.1, 1); s.translate(pts[2].x, pts[2].y + 0.6, pts[2].z);
-    fol.push(s.toNonIndexed());
+    fol.push(s); // l'icosaèdre est déjà non indexé
   }
-  const s = new THREE.IcosahedronGeometry(2.6, 1); s.translate(top.x, top.y + 1.2, top.z); fol.push(s.toNonIndexed());
+  const s = new THREE.IcosahedronGeometry(2.6, 1); s.translate(top.x, top.y + 1.2, top.z); fol.push(s);
   // racines
   for (let k = 0; k < 4; k++) {
     const a = k / 4 * Math.PI * 2 + r();
