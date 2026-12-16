@@ -1,6 +1,6 @@
 // Textures procédurales (Canvas 2D) : pavés, pierres, colombages, bardeaux, sol, fenêtres...
 import * as THREE from 'three';
-import { clamp, smoothstep, mulberry32 } from './util.js';
+import { clamp, smoothstep, mulberry32, lerp } from './util.js';
 
 let ANISO = 4;
 export const setAniso = (a) => { ANISO = a; };
@@ -81,7 +81,7 @@ function pack(size, C, H, nStrength) {
 }
 
 // ---------- pavés (rue du village, chaussée bleue) ----------
-export function cobbleTex({ size = 512, cells = 7, seed = 1, tint = [0.55, 0.56, 0.66], moss = 0.6, wet = 0 } = {}) {
+export function cobbleTex({ size = 512, cells = 7, seed = 1, tint = [0.55, 0.56, 0.66], moss = 0.6, wet = 0, jointMoss = 0 } = {}) {
   const r = mulberry32(seed);
   const N = cells, cs = size / N;
   const px = new Float32Array(N * N), py = new Float32Array(N * N), col = new Float32Array(N * N * 3), tilt = new Float32Array(N * N);
@@ -124,7 +124,11 @@ export function cobbleTex({ size = 512, cells = 7, seed = 1, tint = [0.55, 0.56,
     cr = cr * (1 - lich) + 0.1 * lich; cg = cg * (1 - lich) + 0.27 * lich; cb = cb * (1 - lich) + 0.11 * lich;
     // joints sombres
     const m = 1 - s;
-    const jr = 0.05 + mossN * 0.05, jg = 0.055 + mossN * 0.15, jb = 0.07 + mossN * 0.04;
+    const jm = jointMoss * (0.55 + 0.45 * tfbm(u, v, 16, 2, seed + 21));
+    const jr = lerp(0.05 + mossN * 0.05, 0.045, jm), jg = lerp(0.055 + mossN * 0.15, 0.2, jm), jb = lerp(0.07 + mossN * 0.04, 0.06, jm);
+    // liseré de mousse sur le bord des pierres
+    const rim = jm * smoothstep(0.55, 0.15, s);
+    cr = cr * (1 - rim * 0.5) + 0.07 * rim * 0.5; cg = cg * (1 - rim * 0.5) + 0.2 * rim * 0.5; cb = cb * (1 - rim * 0.5) + 0.07 * rim * 0.5;
     C[i * 3] = cr * (1 - m) + jr * m + wet * 0.02;
     C[i * 3 + 1] = cg * (1 - m) + jg * m + wet * 0.02;
     C[i * 3 + 2] = cb * (1 - m) + jb * m + wet * 0.06;

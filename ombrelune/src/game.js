@@ -450,7 +450,7 @@ export class Game {
     const A = this.A;
     const defs = [
       ['lucien', A.lucien, -Math.PI / 2, 'lute'], ['berthe', A.berthe, Math.PI / 2, 'feed'], ['gaspard', A.gaspard, Math.PI / 2, 'hammer'],
-      ['margot', A.margot, 0, 'cane'], ['zephyrin', A.zephyrin, 0, 'stir'], ['ysolde', A.ysolde, -Math.PI / 2, 'lantern'],
+      ['margot', A.margot, 0, 'cane'], ['zephyrin', A.zephyrin, Math.PI, 'stir'], ['ysolde', A.ysolde, -Math.PI / 2, 'lantern'],
       ['aldric', A.aldric, Math.PI / 4, 'guard'], ['tobias', A.tobias, 0, 'fish'], ['sentinel', A.sentinel, 0, 'guard'],
     ];
     this.npcs = [];

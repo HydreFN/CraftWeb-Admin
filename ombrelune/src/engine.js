@@ -4,15 +4,17 @@ import * as L from './layout.js';
 import { buildHeightfield, buildTerrain, buildRoads, heightAt } from './terrain.js';
 import { buildSky, Meteors, SKY_DIRS } from './sky.js';
 import { buildWater } from './water.js';
-import { makeAll, makeMaterials, W } from './props.js';
+import { makeAll, makeMaterials, W, MAT_TIME } from './props.js';
 import { buildWorld } from './world.js';
 import { buildDetails } from './details.js';
 import { motes, Pool } from './particles.js';
 import { createPost } from './post.js';
+import { smoothstep, damp } from './util.js';
 
 export const FOG = new THREE.Color(0.035, 0.025, 0.12);
 // ambiance « dark fantasy » : peu de lumière d'ambiance, les sources lumineuses font tout
 export const LOOK = { hemi: 0.24, moon: 0.95, env: 0.42, fog: 0.0036 };
+const _LAVENDER = new THREE.Color(0x9a8cff);
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 export const QUALITY = [
@@ -209,6 +211,19 @@ export class Engine {
     if (s !== this.prScale) { this.prScale = s; this.resize(); }
   }
 
+  // ambiance locale : le promontoire du phare est baigné d'un clair de lune lavande (comme la photo)
+  updateAmbience(focus, dt) {
+    const d = Math.hypot(focus.x - L.LIGHTHOUSE.x, focus.z - L.LIGHTHOUSE.z);
+    this._amb = damp(this._amb ?? 0, 1 - smoothstep(40, 80, d), 1.2, dt);
+    const a = this._amb, mul = { hemi: 1 + a * 1.6, moon: 1 + a * 0.7, env: 1 + a * 1.0 };
+    const prev = this._ambMul || { hemi: 1, moon: 1, env: 1 };
+    this.hemi.intensity *= mul.hemi / prev.hemi;
+    this.moon.intensity *= mul.moon / prev.moon;
+    this.scene.environmentIntensity *= mul.env / prev.env;
+    this._ambMul = mul;
+    if (!this._hemiSky) this._hemiSky = this.hemi.color.clone();
+    this.hemi.color.copy(this._hemiSky).lerp(_LAVENDER, a * 0.55);
+  }
   updateLights(focus) {
     const pool = this.lightPool, lights = W.lights, t = this.time;
     const fx = focus.x, fy = focus.y, fz = focus.z;
@@ -253,12 +268,12 @@ export class Engine {
       const d = Math.hypot(f.x - focus.x, f.z - focus.z);
       if (d > 90 || f.off) continue;
       f._acc = (f._acc || 0) + dt;
-      const rate = f.kind === 'cauldron' ? 0.06 : 0.035;
+      const rate = f.kind === 'cauldron' ? 0.1 : 0.035;
       while (f._acc > rate) {
         f._acc -= rate;
         const jx = (Math.random() - 0.5) * 0.5, jz = (Math.random() - 0.5) * 0.5;
         if (f.kind === 'cauldron') {
-          sp.emit(f.x + jx * 1.6, f.y, f.z + jz * 1.6, 0, 0.6 + Math.random() * 0.5, 0, 0.9, 0.35, 0.25, 1.0, 0.45, { grow: 0.2 });
+          sp.emit(f.x + jx * 1.4, f.y, f.z + jz * 1.4, 0, 0.3 + Math.random() * 0.35, 0, 0.7, 0.17, 0.16, 0.7, 0.32, { grow: 0.2 });
           if (Math.random() < 0.35) sm.emit(f.x + jx, f.y + 0.2, f.z + jz, 0, 0.7, 0, 3.5, 1.2, 0.12, 0.32, 0.22, { grow: 0.9, alpha: 0.5, drag: 0.3 });
         } else {
           const purple = f.kind === 'purple';
@@ -293,6 +308,7 @@ export class Engine {
     for (const mo of this.motes) { mo.uniforms.uTime.value = t; mo.uniforms.uScale.value = scale; }
     this.sparks.uniforms.uScale.value = scale; this.smoke.uniforms.uScale.value = scale;
     this.updateLights(focus);
+    this.updateAmbience(focus, dt);
     this.updateFires(dt, focus);
     this.sparks.update(dt); this.smoke.update(dt);
     if (this.Q.shadows) {
@@ -301,6 +317,7 @@ export class Engine {
       m.target.position.set(sx, focus.y, sz);
       m.position.set(sx, focus.y, sz).addScaledVector(SKY_DIRS.moon, 160);
     }
+    MAT_TIME.value = t;
     for (const a of W.anim) a(t, dt);
   }
 

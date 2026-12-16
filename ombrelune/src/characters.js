@@ -30,6 +30,9 @@ export function initCharMaterials(T) {
     sh.uniforms.uTime = gm.userData.uTime; sh.uniforms.uPulse = gm.userData.uPulse;
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uPulse;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { float mp = texture2D(map, vMapUv * 0.31 + vec2(0.37, 0.11)).g;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.19, 0.07), smoothstep(0.4, 0.56, mp) * 0.8); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { float fl = 0.55 + 0.45 * sin(uTime * 3.0 - vEmissiveMapUv.y * 18.0 + vEmissiveMapUv.x * 7.0);
           totalEmissiveRadiance *= uPulse * (0.4 + fl * 1.6) * 3.0; }`);
@@ -301,6 +304,9 @@ export const LOOKS = {
     for (let i = 0; i < 11; i++) { const a = i * 1.9, y = -0.12 - (i % 5) * 0.15; c.hips.add(G.sph(0.02, Math.sin(a) * robeR(y), y, Math.cos(a) * robeR(y)), 0xffe28a, 'glow', 1.8); }
     // barbe très longue + moustache
     c.beard(0xf0f2ff, 0.52, 0.17);
+    // grande barbe qui tombe devant la robe jusqu'à la ceinture
+    c.head.add(G.cone(0.2, 0.8, 0, 0, 0, 12).rotateX(Math.PI).scale(1, 1, 0.42).rotateX(-0.14).translate(0, 0.1, c.hr * 0.62 + 0.15), 0xeef0ff);
+    for (const s of [-1, 1]) c.head.add(G.cone(0.08, 0.6, 0, 0, 0, 8).rotateX(Math.PI).scale(1, 1, 0.5).rotateZ(s * 0.12).rotateX(-0.12).translate(s * 0.1, 0.08, c.hr * 0.62 + 0.12), 0xdfe2f4);
     c.head.add(G.sph(0.1, 0, 0.1, c.hr * 0.55, 1.5, 0.7, 0.9), 0xf0f2ff);
     for (const s of [-1, 1]) c.head.add(G.sph(0.06, s * 0.13, 0.17, 0.04, 0.7, 1.1, 1), 0xf0f2ff);
     // grand chapeau mou
@@ -652,19 +658,19 @@ export class Colossus {
     const awake = this.state === 'fight' || this.state === 'rising';
     const tgtRise = this.state === 'dormant' ? 0 : this.state === 'dead' ? 0.25 : 1;
     this.riseK = damp(this.riseK, tgtRise, this.state === 'rising' ? 0.6 : 0.8, dt);
-    this.rise.position.y = -7 + this.riseK * 7;
+    this.rise.position.y = -4.5 + this.riseK * 4.5;
     if (awake && target) {
       const q = target.clone(); this.root.worldToLocal(q);
       this.yaw = damp(this.yaw || 0, clamp(Math.atan2(q.x, q.z) + (this.aim || 0), -1.1, 1.1), this.slam ? 2.2 : 0.8, dt);
       this.rise.rotation.y = this.yaw;
     }
     this.mouth.scale.y = this.state === 'rising' ? 2.5 + Math.sin(t * 20) * 0.5 : 1;
-    CM.golem.userData.uPulse.value = this.state === 'dormant' ? 0.18 + 0.1 * Math.sin(t * 0.8) : this.state === 'dead' ? Math.max(0, CM.golem.userData.uPulse.value - dt * 0.3) : 0.6 + 0.25 * Math.sin(t * 5);
+    CM.golem.userData.uPulse.value = this.state === 'dormant' ? 0.34 + 0.12 * Math.sin(t * 0.8) : this.state === 'dead' ? Math.max(0, CM.golem.userData.uPulse.value - dt * 0.3) : 0.6 + 0.25 * Math.sin(t * 5);
     for (const e of this.eyes) {
-      const k = this.state === 'dormant' ? 0.08 + 0.05 * Math.sin(t) : this.state === 'dead' ? Math.max(0, e.userData.k - dt * 0.4) : 1;
+      const k = this.state === 'dormant' ? 0.3 + 0.08 * Math.sin(t) : this.state === 'dead' ? Math.max(0, e.userData.k - dt * 0.4) : 1;
       e.userData.k = k;
       e.material.color.setRGB(0.8 * k, 2.2 * k, 6 * k);
-      e.scale.y = this.state === 'dormant' ? 0.12 : 0.65;
+      e.scale.y = this.state === 'dormant' ? 0.24 : 0.65;
     }
     // tête qui suit la cible
     if (awake && target) {

@@ -152,12 +152,60 @@ export function addMoss(mat, amount = 0.8) {
   return mat;
 }
 
+// carreaux de lanterne : verre bleu lumineux, croisillons sombres
+function lanternPaneTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 34, 4, 32, 34, 40);
+  g.addColorStop(0, '#a8d2ff'); g.addColorStop(0.4, '#3f82ff'); g.addColorStop(1, '#1230c8');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  x.fillStyle = '#060a1c';
+  x.fillRect(0, 0, 64, 5); x.fillRect(0, 59, 64, 5); x.fillRect(0, 0, 5, 64); x.fillRect(59, 0, 5, 64);
+  x.fillRect(30, 0, 4, 64); x.fillRect(0, 30, 64, 4);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+// temps partagé des effets de matériaux (mis à jour par le moteur)
+export const MAT_TIME = { value: 0 };
+// reflets magiques qui ondulent sur les pavés (chaussée bleue des photos)
+export function addCaustics(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uMatTime = MAT_TIME;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vCW; uniform float uMatTime;
+        float cH(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+        float cN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(cH(i), cH(i + vec2(1.0, 0.0)), f.x), mix(cH(i + vec2(0.0, 1.0)), cH(i + 1.0), f.x), f.y); }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {
+          vec2 cp = vCW.xz * 0.62; float ct = uMatTime;
+          vec2 w = vec2(cN(cp * 0.6 + ct * 0.11), cN(cp * 0.6 - ct * 0.09 + 7.3)) - 0.5;
+          float a = cN(cp + w * 2.2 + vec2(ct * 0.16, -ct * 0.1));
+          float b = cN(cp * 1.9 - w * 1.6 + vec2(-ct * 0.2, ct * 0.13) + 3.1);
+          float c1 = pow(clamp(1.0 - abs(a * 2.0 - 1.0) * 1.05, 0.0, 1.0), 3.2);
+          float c2 = pow(clamp(1.0 - abs(b * 2.0 - 1.0) * 1.05, 0.0, 1.0), 5.0);
+          float blot = smoothstep(0.42, 0.8, cN(cp * 0.35 + w + ct * 0.04));
+          float dark = smoothstep(0.55, 0.25, cN(cp * 0.5 - w * 0.8 + 11.0));
+          float k = (c1 * 0.75 + c2 * 0.6) * (0.55 + blot * 0.9);
+          totalEmissiveRadiance += vec3(0.08, 0.3, 1.3) * k * 1.05 + vec3(0.5, 0.75, 1.4) * c2 * c1 * blot * 0.7;
+          totalEmissiveRadiance *= 1.0 - dark * 0.7;
+          diffuseColor.rgb *= 1.0 - dark * 0.7;
+        }`);
+  };
+  mat.customProgramCacheKey = () => 'caustic';
+  return mat;
+}
+
 // ---------- génération des textures + matériaux ----------
 export function makeAll(renderer, progress) {
   TX.setAniso(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
   const T = {};
   const steps = [
-    () => { T.cobble = TX.cobbleTex({ seed: 1, tint: [0.5, 0.52, 0.64] }); },
+    () => { T.cobble = TX.cobbleTex({ seed: 1, tint: [0.52, 0.54, 0.64], jointMoss: 0.9 }); },
     () => { T.cobbleBlue = TX.cobbleTex({ seed: 31, cells: 8, tint: [0.32, 0.42, 0.85], moss: 0.15, wet: 1 }); },
     () => { T.stone = TX.bricksTex({ seed: 2, tint: [0.52, 0.53, 0.6] }); },
     () => { T.castle = TX.bricksTex({ seed: 22, rows: 10, tint: [0.42, 0.47, 0.66], moss: 0.15, varA: 0.35 }); },
@@ -235,6 +283,9 @@ export function makeMaterials(T) {
     const col = new THREE.Color(c);
     M['mush_' + k] = std({ map: T.mush.map, color: col, emissive: col.clone().lerp(new THREE.Color(1, 1, 1), 0.25), emissiveMap: T.mush.emissive, emissiveIntensity: 2.2, roughness: 0.4 });
   }
+  // lanterne bleue à petits carreaux (chaussée de la citadelle)
+  M.lanternBlue = std({ color: 0x000000, emissive: 0xffffff, emissiveMap: lanternPaneTex(), emissiveIntensity: 1.25, roughness: 0.3 });
+  addCaustics(M.cobbleBlue);
   // détails : fleurs, pots, cordes, linge, flaques, marché
   M.flowerA = std({ color: 0xff5c9a, roughness: 0.7, emissive: 0x5a0a28, emissiveIntensity: 0.7 });
   M.flowerB = std({ color: 0xffd24a, roughness: 0.7, emissive: 0x4a3000, emissiveIntensity: 0.6 });
@@ -533,7 +584,20 @@ export function roundTower(B, o) {
     const sp = new THREE.SphereGeometry(0.16, 8, 6); sp.translate(0, h - 0.5 + o.roofH + 0.6, 0);
     add('gold', sp);
   }
-  const nw = o.windows ?? 5;
+  if (o.grid) {
+    // rangées de fenêtres tout autour (tours de la citadelle)
+    const rows = Math.max(1, Math.floor((h - 4) / 3.4)), cols = o.grid;
+    for (let j = 0; j < rows; j++) for (let c = 0; c < cols; c++) {
+      const a = (o.winA ?? 0) + (c / cols) * Math.PI * 2 + (j % 2) * (Math.PI / cols) + (rnd() - 0.5) * 0.12;
+      const wy = 2.4 + j * 3.4;
+      const rad = lerp(r, top, wy / h) + 0.04;
+      const pane = new THREE.PlaneGeometry(0.62, 1.15); pane.translate(0, 0.58, 0);
+      const M2 = matrixOf(Math.sin(a) * rad, wy, Math.cos(a) * rad, a);
+      add(rnd() < (o.lit ?? 0.8) ? 'windowArch' : 'windowDark', pane.applyMatrix4(M2));
+      add('stone', boxGeo(0.82, 0.13, 0.22).translate(0, -0.05, 0.05).applyMatrix4(M2));
+    }
+  }
+  const nw = o.grid ? 0 : (o.windows ?? 5);
   for (let i = 0; i < nw; i++) {
     const a = (o.winA ?? 0) + (i * 2.4) + rnd() * 0.5;
     const wy = 2.5 + (i / Math.max(1, nw - 1)) * (h - 5) + rnd();
@@ -561,7 +625,7 @@ export function lampPost(B, x, y, z, { color = 'warm', h = 3.3, ry = 0, arm = tr
   const T = matrixOf(x, y, z, ry);
   B.add('stone', boxGeo(0.5, 0.4, 0.5, { tile: 1 }), T.clone());
   B.add('iron', cylGeo(0.07, 0.1, h, 6), T.clone());
-  const glass = color === 'blue' ? 'glassBlue' : 'glassWarm';
+  const glass = color === 'blue' ? 'glassBlue' : color === 'green' ? 'glassGreen' : 'glassWarm';
   const lx = arm ? 0.55 : 0, ly = h - (arm ? 0.15 : -0.25);
   if (arm) {
     B.add('iron', boxGeo(0.7, 0.06, 0.06).translate(0.3, h - 0.1, 0), T.clone());
@@ -572,9 +636,9 @@ export function lampPost(B, x, y, z, { color = 'warm', h = 3.3, ry = 0, arm = tr
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) B.add('iron', boxGeo(0.035, 0.44, 0.035).translate(lx + sx * 0.16, ly - 0.51, sz * 0.16), T.clone());
   B.add('iron', coneGeo(0.3, 0.28, 4).rotateY(Math.PI / 4).translate(lx, ly - 0.08, 0), T.clone());
   const v = new THREE.Vector3(lx, ly - 0.3, 0).applyMatrix4(T);
-  const col = color === 'blue' ? 0x4f8cff : 0xffa244;
+  const col = color === 'blue' ? 0x4f8cff : color === 'green' ? 0x3cff7a : 0xffa244;
   W.lamps.push({ x: v.x, y: v.y, z: v.z, gy: y, color });
-  addLight(v.x, v.y, v.z, col, color === 'blue' ? 7 : 6.5, 13, color === 'blue' ? 0.05 : 0.2, 1.4);
+  addLight(v.x, v.y, v.z, col, color === 'warm' ? 6.5 : 7, 13, color === 'warm' ? 0.2 : 0.05, 1.4);
   addGlow(v.x, y, v.z, 9, col, 0.55);
   addCircle(x, z, 0.3);
 }

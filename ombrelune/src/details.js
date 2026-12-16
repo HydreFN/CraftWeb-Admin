@@ -569,6 +569,110 @@ export function buildDetails(scene, M, T, quality = 1, extras = {}) {
     root.userData.bats = mat;
   }
 
+  // ===== gorge des photos : pentes couvertes de fougères, points bleus lumineux, rapides =====
+  {
+    const fernGeo = (() => {
+      const parts = [];
+      for (let i = 0; i < 3; i++) { const p = new THREE.PlaneGeometry(1.5, 1.0, 1, 1); p.translate(0, 0.46, 0); p.rotateY(i * Math.PI / 3); parts.push(p); }
+      return mergeAll(parts);
+    })();
+    const ferns = [], fc = [], pads = [], pc = [];
+    const blue = () => (rnd() < 0.78 ? [0.28, 0.52, 1.0] : rnd() < 0.6 ? [0.4, 0.85, 1.0] : [0.85, 0.92, 1.0]);
+    const wantF = Math.round(1100 * k);
+    for (let tries = 0; tries < wantF * 8 && ferns.length < wantF; tries++) {
+      const x = R(L.GORGE.w0 + 3, L.GORGE.e0 - 9), side = rnd() < 0.5 ? -1 : 1, dz = R(7.2, 25), z = L.riverZ(x) + side * dz;
+      if (Math.abs(x - L.BRIDGE.x) < 5.5 || Math.hypot(x - 24.5, z - (L.riverZ(24.5) - 7.6)) < 3) continue;
+      const h = heightAt(x, z), sl = slopeAt(x, z);
+      if (sl > 1.5 || h > L.riverWaterY(x) + 15 || !free(x, z, 0.35)) continue;
+      const nr = nearestRoad(x, z); if (nr && nr.d < 1.0) continue;
+      const s = R(0.7, 1.45), n = normalAt(x, z).clone().lerp(UP, 0.55).normalize();
+      ferns.push(mtx(x, h - 0.06, z, R(0, 6.28), s, s * R(0.8, 1.25), s, n));
+      fc.push(new THREE.Color().setHSL(0.29 + rnd() * 0.09, 0.42, 0.2 + rnd() * 0.12));
+      // petites fleurs bleues posées sur la végétation
+      for (let d = 0, nd = rnd() < 0.55 ? 2 : 1; d < nd; d++) {
+        const fx = x + R(-0.7, 0.7), fz = z + R(-0.7, 0.7);
+        extras.flowers.push(fx, heightAt(fx, fz) + R(0.2, 0.8) * s, fz, ...blue());
+      }
+      // coussins de mousse entre les fougères
+      if (rnd() < 0.3) {
+        const mx = x + R(-1.2, 1.2), mz = z + R(-1.2, 1.2), ms = R(0.5, 1.1);
+        pads.push(mtx(mx, heightAt(mx, mz) - ms * 0.35, mz, R(0, 6.28), ms * 1.3, ms * 0.55, ms, normalAt(mx, mz).clone()));
+        pc.push(new THREE.Color().setHSL(0.3 + rnd() * 0.06, 0.5, 0.16 + rnd() * 0.08));
+      }
+    }
+    root.add(instanced(fernGeo, M.fern, ferns, { colors: fc }));
+    root.add(instanced(new THREE.IcosahedronGeometry(1, 1), M.leaves, pads, { colors: pc }));
+    // semis de points bleus sur les parois (comme des lucioles posées sur la mousse)
+    for (let i = 0, n = 0; i < 6000 && n < 1500 * k; i++) {
+      const x = R(L.GORGE.w0 + 3, L.GORGE.e0 - 9), side = rnd() < 0.5 ? -1 : 1, z = L.riverZ(x) + side * R(7.5, 27);
+      if (Math.abs(x - L.BRIDGE.x) < 4.5) continue;
+      const h = heightAt(x, z);
+      if (h > L.riverWaterY(x) + 17) continue;
+      extras.flowers.push(x, h + R(0.08, 0.5), z, ...blue()); n++;
+    }
+
+    // rochers dans le lit de la rivière, écume et remous en aval
+    const stones = [], foams = [];
+    for (let x = L.GORGE.w0 + 10; x < L.GORGE.e0 - 16; x += R(4.5, 9) / k) {
+      if (Math.abs(x - 21) < 4.5) continue; // ligne de pêche de Tobias
+      const rz = L.riverZ(x), wy = L.riverWaterY(x);
+      for (let i = 0, n = rnd() < 0.45 ? 2 : 1; i < n; i++) {
+        const off = (rnd() < 0.5 ? -1 : 1) * (rnd() < 0.25 ? R(0.5, 3) : R(3.5, 7.2));
+        const s = R(0.45, 1.35), xx = x + R(-1.5, 1.5), zz = rz + off;
+        const nrr = nearestRoad(xx, zz);
+        if (nrr && nrr.d < 1.0 + s * 1.3) continue; // pas sur le sentier du bord de l'eau
+        stones.push(mtx(xx, wy - s * 0.12, zz, R(0, 6.28), s * R(0.9, 1.25), s * R(0.75, 1.05), s));
+        foams.push(mtx(xx + s * 0.9, wy + 0.04, zz, 0, s * 4.2, 1, s * 2.6));
+        if (s > 0.85) addCircle(xx, zz, s * 0.75);
+      }
+    }
+    root.add(instanced(rockGeo(33, 1), M.rock, stones, { colors: stones.map(() => new THREE.Color().setHSL(0.62, 0.12, 0.5 + rnd() * 0.15)) }));
+    const wakeTex = (() => {
+      const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+      const x = c.getContext('2d'), r = mulberry32(91);
+      for (let i = 0; i < 90; i++) {
+        const t = r(), px = 22 + t * 100, py = 32 + (r() - 0.5) * (14 + t * 34), rad = 3 + r() * 7 * (1 - t * 0.5);
+        const g = x.createRadialGradient(px, py, 0, px, py, rad);
+        g.addColorStop(0, `rgba(255,255,255,${0.5 * (1 - t * 0.7)})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+        x.fillStyle = g; x.beginPath(); x.arc(px, py, rad, 0, Math.PI * 2); x.fill();
+      }
+      return new THREE.CanvasTexture(c);
+    })();
+    const wakeMat = new THREE.MeshBasicMaterial({ map: wakeTex, transparent: true, depthWrite: false, opacity: 0.9, color: new THREE.Color(1.1, 1.35, 2.0), fog: true });
+    const wakeGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const wakes = instanced(wakeGeo, wakeMat, foams);
+    wakes.renderOrder = 2;
+    root.add(wakes);
+    W.anim.push((t) => { wakeMat.opacity = 0.8 + 0.15 * Math.sin(t * 2.3); });
+  }
+
+  // ===== promontoire du phare : gros blocs arrondis aux tons mauves (photo du phare) =====
+  {
+    const LH = L.LIGHTHOUSE, doorA = Math.atan2(166 - LH.x, -31 - LH.z);
+    const bl = [], bc = [];
+    for (let i = 0; i < 500 && bl.length < 34; i++) {
+      const a = R(0, 6.28), r = R(6.5, 25), x = LH.x + Math.cos(a) * r, z = LH.z + Math.sin(a) * r;
+      const da = Math.atan2(x - LH.x, z - LH.z) - doorA;
+      if (Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) < 0.75 && r < 15) continue; // devant la porte
+      const s = R(1.6, 3.6) * (x > L.coastX(z) - 14 ? 1.25 : 1);
+      const nr = nearestRoad(x, z);
+      // le bloc (rayon ≈ 1,35 × s) ne doit jamais empiéter sur le sentier pavé (d = distance au bord de la route,
+      // et une route à plus de ~6 m du bord n'est pas toujours trouvée : on limite alors la taille du bloc)
+      const R0 = s * 1.35;
+      if ((nr && nr.d < R0 + 0.8) || (!nr && R0 > 5.2) || Math.hypot(x - 158, z + 50) < 7.5 + s || Math.hypot(x - 165.5, z + 34) < 3 + s) continue;
+      const h = heightAt(x, z);
+      if (h < -1 || !free(x, z, s * 1.2)) continue;
+      bl.push(mtx(x, h - s * 0.4, z, R(0, 6.28), s * R(1, 1.35), s * R(0.7, 1.0), s * R(0.9, 1.2)));
+      bc.push(new THREE.Color().setHSL(0.97 + rnd() * 0.05, 0.32, 0.62 + rnd() * 0.16));
+      addCircle(x, z, s * 0.85);
+    }
+    root.add(instanced(rockGeo(57, 2), M.rockBare, bl, { colors: bc, shadow: q > 1 }));
+    // clair de lune lavande sur le promontoire (la photo du phare est baignée de lumière)
+    const ly = heightAt(LH.x, LH.z);
+    addLight(LH.x - 8, ly + 15, LH.z + 9, 0x8f88ff, 13, 42, 0, 3);
+    addLight(LH.x + 13, ly + 9, LH.z - 6, 0x7c9cff, 10, 36, 0, 3);
+  }
+
   // ===== brume au sol : bancs de brouillard doux qui dérivent lentement =====
   {
     const cards = []; // x, y, z, phase, largeur, hauteur, teinte (0 = lune, 1 = lueur bleue)

@@ -37,10 +37,15 @@ void main(){
   float edge = smoothstep(0.32, 0.5, abs(U.y - 0.5));
   float foam = smoothstep(0.58, 0.82, n1 * 0.55 + n2 * 0.5 + edge * 0.25);
   foam = max(foam, smoothstep(0.5, 0.75, n3) * (0.35 + edge));
-  vec3 deep = vec3(0.0, 0.05, 0.42);
-  vec3 glow = vec3(0.06, 0.38, 2.0);
-  vec3 col = mix(deep, glow, smoothstep(0.2, 0.85, n1 * 0.7 + n2 * 0.5));
-  col += vec3(0.55, 0.85, 2.6) * foam * 0.75;
+  vec3 deep = vec3(0.0, 0.025, 0.3);
+  vec3 glow = vec3(0.03, 0.27, 1.65);
+  vec3 col = mix(deep, glow, smoothstep(0.28, 0.85, n1 * 0.7 + n2 * 0.5));
+  col += vec3(0.6, 0.9, 2.5) * foam * 0.85;
+  // rapides : traînées d'écume étirées dans le sens du courant
+  float st = fbm2(vec2(U.x * 1.25 - flow * 1.7, U.y * 7.5 + n1 * 1.8));
+  float streak = pow(clamp(1.0 - abs(st * 2.0 - 1.0) * 1.1, 0.0, 1.0), 7.0);
+  col += vec3(0.7, 0.95, 1.9) * streak * (0.45 + edge * 0.5) * smoothstep(0.3, 0.7, n2 + 0.2);
+  col *= 0.78 + 0.35 * smoothstep(0.25, 0.75, n2);
   // paillettes : petits reflets ronds et doux (des cellules larges faisaient des rectangles plats de près)
   vec2 sc = vec2(U.x * 28.0 - flow * 30.0, U.y * 34.0);
   vec2 cell = floor(sc), fr = fract(sc) - 0.5;

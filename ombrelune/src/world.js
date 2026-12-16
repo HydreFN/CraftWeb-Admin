@@ -53,8 +53,8 @@ export function buildWorld(scene, M, T, quality = 1) {
   roundTower(VB, { x: 0, y: Y, z: -64, r: 4.6, h: 21, roofH: 10, roofR: 5.6, mat: 'stone', roofMat: 'roof', windows: 6, door: 0, seed: 11, lit: 0.9 });
   // escalier extérieur (maison W1)
   // lampadaires
-  const lampsMain = [[4.3, 41], [-4.3, 30], [4.3, 19], [-4.3, 8], [4.3, -12], [-4.3, -22], [4.3, -34], [-4.3, -46]];
-  for (const [x, z] of lampsMain) lampPost(VB, x, Y, z, { ry: x > 0 ? Math.PI : 0 });
+  const lampsMain = [[4.3, 41], [-4.3, 30, 'green'], [4.3, 19], [-4.3, 8], [4.3, -12], [-4.3, -22], [4.3, -34, 'green'], [-4.3, -46]];
+  for (const [x, z, color] of lampsMain) lampPost(VB, x, Y, z, { ry: x > 0 ? Math.PI : 0, color: color || 'warm' });
   for (const [x, z] of [[-29, -0.9], [-44, -7.1], [28.5, -0.9], [44, -7.1], [9, -55], [-9, -55], [10, -70], [-10, -70], [6, -23], [29, -9], [4.4, -88], [-4.4, -100]]) lampPost(VB, x, gY(x, z), z, { ry: x > 0 ? Math.PI : 0 });
   // puits
   {
@@ -192,9 +192,13 @@ export function buildWorld(scene, M, T, quality = 1) {
       for (let z = C.z0 - 1.5; z >= C.z1 + 1; z -= 6.2) {
         CB.add('castle', boxGeo(1.15, 1.9, 1.15, { tile: 1.2 }).translate(px, cy, z));
         CB.add('stone', boxGeo(1.35, 0.2, 1.35, { tile: 1 }).translate(px, cy + 1.9, z));
-        CB.add('glassBlue', boxGeo(0.46, 0.6, 0.46).translate(px, cy + 2.1, z));
-        for (const a of [-1, 1]) for (const b of [-1, 1]) CB.add('iron', boxGeo(0.06, 0.64, 0.06).translate(px + a * 0.24, cy + 2.08, z + b * 0.24));
-        CB.add('iron', coneGeo(0.42, 0.4, 4).rotateY(Math.PI / 4).translate(px, cy + 2.7, z));
+        // lanterne de verre bleu : socle, carreaux, montants, toit pyramidal et fleuron
+        CB.add('iron', boxGeo(0.78, 0.1, 0.78).translate(px, cy + 2.08, z));
+        CB.add('lanternBlue', boxGeo(0.62, 0.74, 0.62).translate(px, cy + 2.16, z));
+        for (const a of [-1, 1]) for (const b of [-1, 1]) CB.add('iron', boxGeo(0.07, 0.8, 0.07).translate(px + a * 0.32, cy + 2.13, z + b * 0.32));
+        CB.add('iron', boxGeo(0.8, 0.08, 0.8).translate(px, cy + 2.9, z));
+        CB.add('iron', coneGeo(0.6, 0.5, 4).rotateY(Math.PI / 4).translate(px, cy + 2.96, z));
+        CB.add('iron', coneGeo(0.06, 0.3, 4, { baseY: cy + 3.42 }).translate(px, 0, z));
         addLight(px, cy + 2.4, z, 0x4f86ff, 4.2, 10, 0.04, 1.3);
         addGlow(px - s * 1.6, cy, z, 6.5, 0x3b6bff, 0.65);
       }
@@ -222,7 +226,7 @@ export function buildWorld(scene, M, T, quality = 1) {
     port.position.set(0, cy, cz0 + 1.45); root.add(port);
     extras.gate = { dark: gateDark, port, col: addBox(0, cz0, 3, 1.5), y0: cy };
     castleWall(-27, -187, 58, 3, 10, E); castleWall(27, -187, 58, 3, 10, E); castleWall(0, -216, 54, 3, 10);
-    const tw = (x, z, r, h, roofH, extra = {}) => roundTower(CB, { x, y: cy, z, r, h, roofH, roofR: r + 1.1, mat: 'castle', roofMat: 'slate', windows: Math.floor(h / 4), seed: Math.floor(R(1, 1e5)), lit: 0.85, ...extra });
+    const tw = (x, z, r, h, roofH, extra = {}) => roundTower(CB, { x, y: cy, z, r, h, roofH, roofR: r + 1.1, mat: 'castle', roofMat: 'slate', grid: r > 3 ? 6 : 4, seed: Math.floor(R(1, 1e5)), lit: 0.9, ...extra });
     tw(-6.5, cz0 + 0.5, 3.6, 17, 7.5); tw(6.5, cz0 + 0.5, 3.6, 17, 7.5);
     tw(-27, -160, 4.6, 19, 9); tw(27, -160, 4.6, 19, 9); tw(-27, -215, 4.2, 18, 8.5); tw(27, -215, 4.2, 18, 8.5);
     tw(-15, -193, 3.6, 31, 10.5); tw(15, -193, 3.6, 31, 10.5); tw(-10, -208, 3.1, 37, 11); tw(10, -208, 3.1, 37, 11);
@@ -247,9 +251,10 @@ export function buildWorld(scene, M, T, quality = 1) {
     addBox(0, -180, 13, 9);
     // donjon + flèche
     CB.add('castle', boxGeo(12, 26, 12, { tile: 2.4 }).translate(0, cy, -199));
-    roundTower(CB, { x: 0, y: cy + 26, z: -199, r: 5, h: 18, roofH: 20, roofR: 6.4, mat: 'castle', roofMat: 'slate', windows: 7, seed: 99, lit: 0.95 });
+    roundTower(CB, { x: 0, y: cy + 26, z: -199, r: 5, h: 18, roofH: 20, roofR: 6.4, mat: 'castle', roofMat: 'slate', grid: 7, seed: 99, lit: 0.95 });
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) roundTower(CB, { x: sx * 6, y: cy + 14, z: -199 + sz * 6, r: 1.4, h: 16, roofH: 5, roofR: 1.9, mat: 'castle', roofMat: 'slate', windows: 2, seed: 50 + sx + sz * 3 });
     for (let row = 0; row < 4; row++) for (const fz of [-192.95]) for (let i = 0; i < 3; i++) {
+      if (row === 0 && i === 1) continue;
       const p = new THREE.PlaneGeometry(1.0, 2.0); p.translate(-3.4 + i * 3.4, cy + 4 + row * 5.5 + 1, fz);
       CB.add('windowArch', p);
     }
@@ -384,17 +389,20 @@ export function buildWorld(scene, M, T, quality = 1) {
     const { x: cx, z: cz } = L.CAULDRON, cy = gY(cx, cz);
     const prof = [[0, 0.15], [0.5, 0.12], [0.88, 0.3], [1.06, 0.6], [1.1, 0.85], [1.0, 1.1], [0.92, 1.22], [1.0, 1.27], [1.0, 1.33], [0.9, 1.33]].map(([a, b]) => new THREE.Vector2(a, b));
     const lathe = new THREE.LatheGeometry(prof, 20);
-    GB.add('iron', lathe.translate(cx, cy + 0.12, cz));
-    for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2; GB.add('iron', coneGeo(0.12, 0.5, 5).rotateX(Math.PI).translate(cx + Math.cos(a) * 0.6, cy + 0.5, cz + Math.sin(a) * 0.6)); }
-    for (const s of [-1, 1]) GB.add('iron', new THREE.TorusGeometry(0.22, 0.04, 6, 12).rotateY(E).translate(cx + s * 1.05, cy + 1.25, cz));
-    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; GB.add('beam', cylGeo(0.08, 0.08, 0.9, 5).rotateZ(E).rotateY(a).translate(cx, cy + 0.12, cz)); }
-    GB.add('ember', new THREE.CircleGeometry(0.6, 10).rotateX(-E).translate(cx, cy + 0.08, cz));
-    addCircle(cx, cz, 1.25);
-    anchors.cauldron = V3(cx, cy + 1.2, cz);
-    anchors.zephyrin = V3(cx + 2.0, cy, cz - 1.6);
-    const lc = addLight(cx, cy + 2.2, cz, 0x3cff9a, 8, 12, 0.25, 3);
-    W.fires.push({ x: cx, y: cy + 1.3, z: cz, kind: 'cauldron', light: lc });
-    addGlow(cx, cy, cz, 9, 0x2cff8a, 0.6);
+    // chaudron à hauteur de taille (comme sur la photo) : tout est réduit autour de son pied
+    const CS = new THREE.Matrix4().makeTranslation(cx, cy, cz).multiply(new THREE.Matrix4().makeScale(0.78, 0.78, 0.78)).multiply(new THREE.Matrix4().makeTranslation(-cx, -cy, -cz));
+    GB.add('iron', lathe.translate(cx, cy + 0.12, cz), CS);
+    for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2; GB.add('iron', coneGeo(0.12, 0.5, 5).rotateX(Math.PI).translate(cx + Math.cos(a) * 0.6, cy + 0.5, cz + Math.sin(a) * 0.6), CS); }
+    for (const s of [-1, 1]) GB.add('iron', new THREE.TorusGeometry(0.22, 0.04, 6, 12).rotateY(E).translate(cx + s * 1.05, cy + 1.25, cz), CS);
+    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; GB.add('beam', cylGeo(0.08, 0.08, 0.9, 5).rotateZ(E).rotateY(a).translate(cx, cy + 0.12, cz), CS); }
+    GB.add('ember', new THREE.CircleGeometry(0.6, 10).rotateX(-E).translate(cx, cy + 0.08, cz), CS);
+    GB.add('brew', new THREE.CircleGeometry(0.93, 20).rotateX(-E).translate(cx, cy + 1.2, cz), CS); // potion trouble à ras bord
+    addCircle(cx, cz, 1.0);
+    anchors.cauldron = V3(cx, cy + 0.95, cz);
+    anchors.zephyrin = V3(cx + 0.4, cy, cz + 1.85); // derrière le chaudron, face au sentier (comme sur la photo)
+    const lc = addLight(cx, cy + 1.8, cz, 0x3cff9a, 4.2, 11, 0.25, 3);
+    W.fires.push({ x: cx, y: cy + 1.05, z: cz, kind: 'cauldron', light: lc });
+    addGlow(cx, cy, cz, 7, 0x2cff8a, 0.3);
     // muret en ruine + lanterne
     for (let i = 0; i < 6; i++) { const h = 1.2 + rnd() * 1.6; GB.add('stone', boxGeo(1.9, h, 0.9, { tile: 1.6 }).translate(cx - 9 + i * 1.95, gY(cx - 9 + i * 1.95, cz + 7) - 0.2, cz + 7 + Math.sin(i) * 0.4)); }
     addBox(cx - 4, cz + 7, 6, 0.6);
@@ -418,6 +426,7 @@ export function buildWorld(scene, M, T, quality = 1) {
     anchors.runeCircle = V3(cx, cy + 0.06, cz);
   }
   // fioles : matériaux
+  M.brew = new THREE.MeshStandardMaterial({ color: 0x14241a, roughness: 0.12, metalness: 0.2, emissive: 0x1d6a3c, emissiveIntensity: 0.7, envMapIntensity: 1.6 });
   M.glass = new THREE.MeshStandardMaterial({ color: 0x9fb8ff, transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.1, envMapIntensity: 2.5, depthWrite: false });
   for (const [k, c] of Object.entries({ green: 0x3cff8a, purple: 0xa45cff, blue: 0x3c8cff, pink: 0xff5cc4 })) M['potion_' + k] = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: c, emissiveIntensity: 3 });
   root.add(GB.build(M, { name: 'grove' }));
@@ -564,6 +573,20 @@ export function buildWorld(scene, M, T, quality = 1) {
   placeTrees(28, () => { const a = R(0, 6.28), r = R(4, 30); return [L.RUINS.x + Math.cos(a) * r, L.RUINS.z + Math.sin(a) * r]; }, 'dead');
   placeTrees(16, () => { const a = R(0, 6.28), r = R(20, 50); return [-80 + Math.cos(a) * r, -115 + Math.sin(a) * r]; }, 'dead');
   placeTrees(14, () => [R(-150, -60), R(-60, 40)], 'dead');
+  // pins du promontoire du phare (photo du phare : silhouettes de pins sur la falaise)
+  for (let i = 0, n = 0; i < 400 && n < 9; i++) {
+    const a = R(0, 6.28), r = R(9, 27), x = L.LIGHTHOUSE.x + Math.cos(a) * r, z = L.LIGHTHOUSE.z + Math.sin(a) * r;
+    if (x > L.coastX(z) - 9 || gY(x, z) < 1.6 || slopeAt(x, z) > 0.85 || onSurf(x, z, 2)) continue;
+    if (z > L.LIGHTHOUSE.z + 3 && x > L.LIGHTHOUSE.x - 12) continue; // dégage la vue depuis la plage
+    const nr = nearestRoad(x, z);
+    if ((nr && nr.d < 6.5) || Math.hypot(x - 158, z + 50) < 8 || Math.hypot(x - 165.5, z + 34) < 3) continue;
+    if (nearColliders(x, z).some((c) => c.t !== 'canopy' && (c.t === 'b' ? Math.hypot(x - c.x, z - c.z) < Math.hypot(c.hx, c.hz) + 1.5 : Math.hypot(x - c.x, z - c.z) < c.r + 1.4))) continue;
+    const s = R(1.1, 1.65), by = gY(x, z) - 0.3;
+    treeM.pine.push(matrixOf(x, by, z, R(0, 6.28), s));
+    extras.trees.push({ x, z, s, kind: 'pine' });
+    addCircle(x, z, 0.45 * s); addCanopy(x, z, 2.7 * s, by + 1.0 * s, by + 8.6 * s, true);
+    n++;
+  }
   const pg = pineGeos(1), og0 = oakGeos(2), og1 = oakGeos(7), dg = deadTreeGeo(3);
   const sh = quality > 1;
   root.add(instanced(pg.trunk, M.bark, treeM.pine, { shadow: sh }));

@@ -190,7 +190,11 @@ export function buildHeightfield(onStep) {
     dirt += (1 - smoothstep(10, 16, Math.hypot(x - L.ARENA.x, z - L.ARENA.z))) * 0.5;
     dirt += smoothstep(0.6, 0.8, fbm2(x * 0.03, z * 0.03, 3, 77)) * 0.5;
     // berges de la gorge : gravier
-    if (x > L.GORGE.w0 && x < L.GORGE.e0 && Math.abs(z - L.riverZ(x)) < 11) { dirt += 0.6; rock += 0.3; }
+    if (x > L.GORGE.w0 && x < L.GORGE.e0) {
+      const dzr = Math.abs(z - L.riverZ(x));
+      if (dzr < 9.5) { dirt += 0.6; rock += 0.3; }
+      else if (dzr < 32) rock *= 0.45; // parois moussues, comme sur la photo de la gorge
+    }
     if (Math.hypot(x - L.CASTLE.x, z - L.CASTLE.z) < L.CASTLE.rPlat) dirt += 0.4;
     rock = clamp(rock, 0, 1); sand = clamp(sand, 0, 1) * (1 - rock); dirt = clamp(dirt, 0, 1) * (1 - rock) * (1 - sand);
     const grass = Math.max(0, 1 - rock - sand - dirt);

@@ -9,7 +9,7 @@ const dirFrom = (azDeg, elDeg) => {
 
 export const SKY_DIRS = {
   vortex: dirFrom(0, 30),
-  moon: dirFrom(98, 33),
+  moon: dirFrom(82, 27),
   ember: dirFrom(272, 16),
 };
 
@@ -62,53 +62,92 @@ vec3 starLayer(vec3 d, float scale, float dens, float sz, float spikes){
 void main(){
   vec3 d = normalize(vDir);
   float el = d.y;
-  // dégradé de base
-  vec3 zen = vec3(0.006, 0.008, 0.05);
-  vec3 mid = vec3(0.025, 0.022, 0.13);
-  vec3 hor = vec3(0.07, 0.045, 0.22);
+  // dégradé de base : bleu nuit profond et saturé (comme les photos)
+  vec3 zen = vec3(0.004, 0.006, 0.042);
+  vec3 mid = vec3(0.018, 0.024, 0.19);
+  vec3 hor = vec3(0.05, 0.034, 0.27);
   vec3 col = mix(hor, mid, smoothstep(0.0, 0.3, el));
-  col = mix(col, zen, smoothstep(0.3, 0.95, el));
+  col = mix(col, zen, smoothstep(0.32, 0.95, el));
 
-  // nébuleuses violettes / bleues
-  float n = fbm(d * 2.1 + vec3(0.0, 0.0, uTime * 0.004));
-  float n2 = fbm(d * 4.7 + vec3(5.2, 1.3, 2.8));
-  float neb = smoothstep(0.42, 0.82, n) * (0.55 + 0.7 * n2);
-  vec3 nebCol = mix(vec3(0.16, 0.05, 0.55), vec3(0.05, 0.14, 0.75), n2);
-  col += nebCol * neb * 0.55 * smoothstep(-0.1, 0.25, el);
-  // brume violette à l'horizon
-  col += vec3(0.12, 0.05, 0.3) * smoothstep(0.35, 0.0, el) * (0.5 + n2 * 0.6) * 0.5;
-
-  // vortex astral
+  // repères : vortex (nord) et braises (ouest)
   vec3 vd = normalize(uVortex);
   float ang = acos(clamp(dot(d, vd), -1.0, 1.0));
+  float r = ang / 0.54;
+  float env = smoothstep(1.32, 0.86, r);
+  vec3 ed = normalize(uEmber);
+  float ew = smoothstep(0.3, 0.9, dot(d, ed));
+
+  // nébuleuses violettes / bleues (hors vortex et braises)
+  float n = fbm(d * 2.1 + vec3(0.0, 0.0, uTime * 0.004));
+  float n2 = fbm(d * 4.7 + vec3(5.2, 1.3, 2.8));
+  float neb = smoothstep(0.45, 0.82, n) * (0.55 + 0.7 * n2) * (1.0 - env) * (1.0 - ew);
+  vec3 nebCol = mix(vec3(0.16, 0.05, 0.55), vec3(0.05, 0.14, 0.75), n2);
+  col += nebCol * neb * 0.4 * smoothstep(-0.1, 0.25, el);
+  // nuages violets étirés, éclairés par en dessous
+  float cl = fbm(vec3(d.x * 1.3, d.y * 4.6, d.z * 1.3) + vec3(uTime * 0.006, 2.0, 0.0));
+  float cm = smoothstep(0.5, 0.8, cl) * smoothstep(0.02, 0.14, el) * smoothstep(0.62, 0.28, el) * (1.0 - env) * (1.0 - ew);
+  col = mix(col, vec3(0.13, 0.05, 0.36), cm * 0.6);
+  col += vec3(0.2, 0.05, 0.32) * pow(cm, 2.0) * 0.55 * (0.6 + n2);
+  // brume violette à l'horizon
+  col += vec3(0.12, 0.05, 0.3) * smoothstep(0.35, 0.0, el) * (0.5 + n2 * 0.6) * 0.45;
+
+  // ---- vortex astral : bras nets bleu / cyan / vert, vides noirs, poussière d'étoiles ----
   vec3 a1 = normalize(cross(vd, vec3(0.0, 1.0, 0.0)));
   vec3 a2 = cross(a1, vd);
   float th = atan(dot(d, a2), dot(d, a1));
-  float r = ang / 0.78;
   float vt = uTime * (0.06 - uCalm * 0.03);
-  float turb = fbm(vec3(cos(th) * 2.0, sin(th) * 2.0, r * 3.0 - uTime * 0.03));
-  float spiral = sin(th * 2.0 - log(r + 0.015) * 6.5 + vt * 3.0 + turb * 2.5);
-  float rings = smoothstep(0.1, 0.95, spiral) * smoothstep(1.25, 0.18, r) * smoothstep(0.0, 0.1, r);
-  vec3 vcol = mix(vec3(0.03, 0.2, 1.0), vec3(0.08, 0.85, 0.55), smoothstep(0.55, 0.12, r));
-  vcol = mix(vcol, vec3(0.35, 0.15, 1.0), smoothstep(0.75, 1.1, r));
-  col += vcol * rings * (0.35 + turb * 0.9) * 1.35;
-  col += vec3(0.25, 0.55, 1.0) * exp(-r * r * 30.0) * 0.5;
-  // étoiles denses dans le vortex
-  col += starLayer(d, 260.0, 0.35, 0.22, 0.0) * smoothstep(1.2, 0.3, r) * 1.6 * rings;
+  float turb = fbm(vec3(cos(th) * 2.0, sin(th) * 2.0, r * 3.0 - uTime * 0.03)) - 0.5;
+  float spiral = sin(th * 2.0 - log(r + 0.02) * 11.0 + vt * 3.0 + turb * 2.0);
+  float arm = smoothstep(0.05, 0.8, spiral);
+  float edgeArm = smoothstep(0.6, 0.97, spiral);
+  float dust = 0.3 + 0.7 * noise3(d * 110.0) * (0.55 + 0.9 * noise3(d * 30.0 + 3.0));
+  vec3 vcol = mix(vec3(0.1, 0.6, 0.32), vec3(0.03, 0.34, 0.85), smoothstep(0.1, 0.32, r));
+  vcol = mix(vcol, vec3(0.05, 0.11, 0.92), smoothstep(0.32, 0.7, r));
+  vcol = mix(vcol, vec3(0.17, 0.06, 0.66), smoothstep(0.95, 1.25, r));
+  vcol = mix(vcol, vec3(0.1, 0.5, 0.42), 0.35 * smoothstep(0.5, 1.0, sin(th * 2.0 - log(r + 0.02) * 11.0 + 1.6 + vt * 3.0)) * smoothstep(0.25, 0.7, r));
+  float inner = smoothstep(0.0, 0.07, r);
+  col *= mix(1.0, 0.22, env * (1.0 - arm) * inner);
+  col += vcol * (arm * 0.55 + edgeArm * 0.38) * env * inner * dust;
+  col += vec3(0.2, 0.75, 0.55) * exp(-r * r * 90.0) * 0.55;
+  col += starLayer(d, 240.0, 0.45, 0.22, 0.0) * env * (0.6 + arm) * 1.3;
+  col += starLayer(d, 48.0, 0.14, 0.07, 1.0) * env * 2.8;
+  col += starLayer(d, 400.0, 0.4, 0.2, 0.0) * env * 1.1;
 
-  // nébuleuse de braises (ouest)
-  vec3 ed = normalize(uEmber);
-  float ew = smoothstep(0.25, 0.92, dot(d, ed));
-  float en = fbm(d * 3.2 + vec3(2.0, uTime * 0.003, 7.0));
-  float streak = fbm(vec3(d.x * 7.0, d.y * 2.2, d.z * 7.0) + 3.0);
-  float emb = smoothstep(0.48, 0.8, en * 0.55 + streak * 0.55) * ew;
-  col += vec3(1.0, 0.32, 0.04) * emb * 1.5;
-  col += starLayer(d, 300.0, 0.5, 0.25, 0.0) * vec3(1.0, 0.5, 0.15) * ew * 2.2;
+  // ---- nébuleuse de braises (ouest) : filaments orangés sur ciel noir ----
+  col *= mix(1.0, 0.3, ew);
+  // filaments : bruit doux à 2 octaves, déformé (tourbillons), dont on garde une isoligne fine
+  vec3 wq = d * 2.2 + vec3(0.0, uTime * 0.002, 0.0);
+  vec3 warp = vec3(noise3(wq), noise3(wq + 5.2), noise3(wq + 9.7)) - 0.5;
+  float f1 = noise3(d * 3.4 + warp * 2.6 + 2.0) * 0.68 + noise3(d * 7.1 + warp * 1.5 + 6.0) * 0.32;
+  float f2 = noise3(d * 6.8 + warp * 3.2 + 11.0) * 0.7 + noise3(d * 13.0 + 3.0) * 0.3;
+  float rid1 = pow(clamp(1.0 - abs(f1 * 2.0 - 1.0) * 1.15, 0.0, 1.0), 16.0);
+  float rid2 = pow(clamp(1.0 - abs(f2 * 2.0 - 1.0) * 1.1, 0.0, 1.0), 22.0);
+  float broad = smoothstep(0.3, 0.62, fbm(d * 1.4 + vec3(4.0, 1.0, 2.0)));
+  float grain = 0.55 + 0.45 * noise3(d * 90.0);
+  col += vec3(1.0, 0.34, 0.05) * (rid1 * 0.62 + rid2 * 0.42) * broad * ew * grain;
+  col += vec3(0.32, 0.08, 0.01) * rid1 * smoothstep(0.0, 0.4, broad) * ew * 0.6;
+  vec3 hd = normalize(vec3(ed.x, 0.0, ed.z));
+  col += vec3(0.55, 0.15, 0.02) * smoothstep(0.2, 0.0, el) * smoothstep(0.55, 0.97, dot(normalize(vec3(d.x, 0.0001, d.z)), hd)) * 0.75;
+  col += starLayer(d, 300.0, 0.6, 0.25, 0.0) * vec3(1.0, 0.55, 0.2) * ew * 2.2;
+  col += starLayer(d, 150.0, 0.25, 0.2, 0.0) * vec3(1.0, 0.62, 0.3) * ew * 1.6;
+  col += starLayer(d, 520.0, 0.55, 0.22, 0.0) * vec3(1.0, 0.7, 0.4) * ew * 1.5;
 
   // étoiles
-  col += starLayer(d, 420.0, 0.22, 0.2, 0.0) * 0.9;
-  col += starLayer(d, 170.0, 0.12, 0.17, 0.0) * 1.4;
-  col += starLayer(d, 60.0, 0.06, 0.1, 0.7) * 3.0;
+  col += starLayer(d, 420.0, 0.3, 0.2, 0.0) * 0.9;
+  col += starLayer(d, 170.0, 0.14, 0.17, 0.0) * 1.4;
+  col += starLayer(d, 60.0, 0.07, 0.1, 0.7) * 3.0;
+
+  // rayons de lumière depuis l'horizon, sous la lune (au-dessus de la mer)
+  vec3 md0 = normalize(uMoon);
+  vec3 rd = normalize(vec3(md0.x, -0.16, md0.z));
+  vec3 r1 = normalize(cross(rd, vec3(0.0, 1.0, 0.0)));
+  vec3 r2 = cross(r1, rd);
+  float rdist = acos(clamp(dot(d, rd), -1.0, 1.0));
+  float rang = atan(dot(d, r2), dot(d, r1));
+  float shafts = pow(0.5 + 0.5 * sin(rang * 23.0 + fbm(vec3(rang * 3.0, 1.0, uTime * 0.02)) * 5.0), 5.0);
+  float rmask = exp(-rdist * 2.4) * smoothstep(-0.01, 0.08, el) * step(0.0, dot(d, rd));
+  col += vec3(0.18, 0.26, 0.85) * shafts * rmask * 0.42;
+  col += vec3(0.16, 0.12, 0.5) * exp(-rdist * 3.2) * smoothstep(-0.02, 0.1, el) * 0.55;
 
   // lune en croissant
   vec3 md = normalize(uMoon);
