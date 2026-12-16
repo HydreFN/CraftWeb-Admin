@@ -10,11 +10,11 @@ import { buildDetails } from './details.js';
 import { motes, Pool } from './particles.js';
 import { createPost } from './post.js';
 import { smoothstep, damp } from './util.js';
+import { applyLook, zoneLighting, snapLook } from './looks.js';
 
 export const FOG = new THREE.Color(0.035, 0.025, 0.12);
 // ambiance « dark fantasy » : peu de lumière d'ambiance, les sources lumineuses font tout
 export const LOOK = { hemi: 0.24, moon: 0.95, env: 0.42, fog: 0.0036 };
-const _LAVENDER = new THREE.Color(0x9a8cff);
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 export const QUALITY = [
@@ -212,17 +212,18 @@ export class Engine {
   }
 
   // ambiance locale : le promontoire du phare est baigné d'un clair de lune lavande (comme la photo)
+  // ambiance de zone appliquée immédiatement (chargement, téléportation)
+  snapLook() { snapLook(); }
   updateAmbience(focus, dt) {
-    const d = Math.hypot(focus.x - L.LIGHTHOUSE.x, focus.z - L.LIGHTHOUSE.z);
-    this._amb = damp(this._amb ?? 0, 1 - smoothstep(40, 80, d), 1.2, dt);
-    const a = this._amb, mul = { hemi: 1 + a * 1.6, moon: 1 + a * 0.7, env: 1 + a * 1.0 };
-    const prev = this._ambMul || { hemi: 1, moon: 1, env: 1 };
-    this.hemi.intensity *= mul.hemi / prev.hemi;
-    this.moon.intensity *= mul.moon / prev.moon;
-    this.scene.environmentIntensity *= mul.env / prev.env;
-    this._ambMul = mul;
-    if (!this._hemiSky) this._hemiSky = this.hemi.color.clone();
-    this.hemi.color.copy(this._hemiSky).lerp(_LAVENDER, a * 0.55);
+    // éclairage propre à chaque zone (même découpage que l'étalonnage des photos)
+    const z = zoneLighting(focus.x, focus.z, focus.y, dt);
+    const su = this.sky.uniforms;
+    su.uZoneMul.value = z.skyMul; su.uZoneCloud.value = z.clouds; su.uZoneTint.value.fromArray(z.skyTint);
+    if (this.lightOverride) return; // la grotte impose sa propre lumière
+    this.hemi.intensity = LOOK.hemi * z.hemi;
+    this.moon.intensity = LOOK.moon * z.moon;
+    this.scene.environmentIntensity = LOOK.env * z.env;
+    this.hemi.color.copy(z.sky); this.hemi.groundColor.copy(z.ground);
   }
   updateLights(focus) {
     const pool = this.lightPool, lights = W.lights, t = this.time;
@@ -309,6 +310,7 @@ export class Engine {
     this.sparks.uniforms.uScale.value = scale; this.smoke.uniforms.uScale.value = scale;
     this.updateLights(focus);
     this.updateAmbience(focus, dt);
+    if (this.lookOn !== false) applyLook(this.post.grade, focus.x, focus.z, focus.y, dt);
     this.updateFires(dt, focus);
     this.sparks.update(dt); this.smoke.update(dt);
     if (this.Q.shadows) {

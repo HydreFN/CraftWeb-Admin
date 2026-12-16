@@ -28,6 +28,7 @@ uniform float uTime;
 uniform vec3 uVortex, uMoon, uEmber, uFog;
 uniform vec3 uMetA, uMetB; uniform float uMetT;
 uniform float uFlash, uCalm;
+uniform float uZoneMul, uZoneCloud; uniform vec3 uZoneTint;
 
 float hash13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float noise3(vec3 p){
@@ -72,10 +73,14 @@ void main(){
   // repères : vortex (nord) et braises (ouest)
   vec3 vd = normalize(uVortex);
   float ang = acos(clamp(dot(d, vd), -1.0, 1.0));
-  float r = ang / 0.54;
+  float r = ang / 0.45;
   float env = smoothstep(1.32, 0.86, r);
   vec3 ed = normalize(uEmber);
   float ew = smoothstep(0.3, 0.9, dot(d, ed));
+  // ciel propre à la zone (photos : bleu roi dans la rue, bleu clair au phare, violet au hameau)
+  float zmask = (1.0 - env * 0.85) * (1.0 - ew);
+  col *= mix(1.0, uZoneMul, zmask);
+  col += uZoneTint * smoothstep(-0.03, 0.22, el) * (1.0 - smoothstep(0.3, 0.95, el) * 0.7) * zmask;
 
   // nébuleuses violettes / bleues (hors vortex et braises)
   float n = fbm(d * 2.1 + vec3(0.0, 0.0, uTime * 0.004));
@@ -85,9 +90,9 @@ void main(){
   col += nebCol * neb * 0.4 * smoothstep(-0.1, 0.25, el);
   // nuages violets étirés, éclairés par en dessous
   float cl = fbm(vec3(d.x * 1.3, d.y * 4.6, d.z * 1.3) + vec3(uTime * 0.006, 2.0, 0.0));
-  float cm = smoothstep(0.5, 0.8, cl) * smoothstep(0.02, 0.14, el) * smoothstep(0.62, 0.28, el) * (1.0 - env) * (1.0 - ew);
-  col = mix(col, vec3(0.13, 0.05, 0.36), cm * 0.6);
-  col += vec3(0.2, 0.05, 0.32) * pow(cm, 2.0) * 0.55 * (0.6 + n2);
+  float cm = smoothstep(0.5 - 0.1 * uZoneCloud, 0.8, cl) * smoothstep(0.02, 0.14, el) * smoothstep(0.72, 0.28, el) * (1.0 - env) * (1.0 - ew);
+  col = mix(col, vec3(0.13, 0.05, 0.36) * (0.6 + 0.4 * uZoneCloud), min(cm * 0.6 * uZoneCloud, 0.85));
+  col += vec3(0.2, 0.05, 0.32) * pow(cm, 2.0) * 0.55 * (0.6 + n2) * uZoneCloud;
   // brume violette à l'horizon
   col += vec3(0.12, 0.05, 0.3) * smoothstep(0.35, 0.0, el) * (0.5 + n2 * 0.6) * 0.45;
 
@@ -193,6 +198,7 @@ export function buildSky(fogColor) {
     uMetT: { value: -1 },
     uFlash: { value: 0 },
     uCalm: { value: 0 },
+    uZoneMul: { value: 1 }, uZoneCloud: { value: 1 }, uZoneTint: { value: new THREE.Vector3(0, 0, 0) },
   };
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, side: THREE.BackSide, depthWrite: false, depthTest: false });
   const geo = new THREE.SphereGeometry(1000, 48, 24);

@@ -10,9 +10,12 @@ const GradeShader = {
   name: 'GradeShader',
   uniforms: {
     tDiffuse: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 },
-    uSharp: { value: 0.55 }, uSat: { value: 1.28 }, uContrast: { value: 1.14 }, uVig: { value: 0.72 }, uGamma: { value: 1.18 },
+    uSharp: { value: 1.0 }, uSat: { value: 1.28 }, uContrast: { value: 1.0 }, uVig: { value: 0.72 }, uGamma: { value: 1.0 },
     uFlash: { value: 0 }, uHurt: { value: 0 }, uFade: { value: 0 }, uGrain: { value: 0.03 }, uCA: { value: 1 },
     uTint: { value: new THREE.Vector3(0, 0, 0) },
+    // « look photo » : clarté locale + étalonnage par zone (CDL : pente, décalage, puissance, saturation)
+    uClarity: { value: 1.0 }, uClarR: { value: 2.5 },
+    uSlope: { value: new THREE.Vector3(1, 1, 1) }, uOffset: { value: new THREE.Vector3(0, 0, 0) }, uPower: { value: new THREE.Vector3(1, 1, 1) }, uRSat: { value: 1 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -20,6 +23,7 @@ const GradeShader = {
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse; uniform vec2 uRes; uniform float uTime, uSharp, uSat, uContrast, uVig, uFlash, uHurt, uFade, uGrain, uCA, uGamma;
     uniform vec3 uTint;
+    uniform float uClarity, uClarR, uRSat; uniform vec3 uSlope, uOffset, uPower;
     varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
@@ -28,6 +32,16 @@ const GradeShader = {
       vec3 n = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb
              + texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;
       c += (c - n * 0.25) * uSharp;
+      // clarté : contraste local à un rayon fixe en proportion de l'écran (430 px de référence)
+      if (uClarity > 0.0) {
+        vec2 o = vec2(uClarR / 430.0, uClarR / 430.0 * uRes.x / uRes.y);
+        vec3 b = texture2D(tDiffuse, vUv + vec2(o.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(o.x, 0.0)).rgb
+               + texture2D(tDiffuse, vUv + vec2(0.0, o.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, o.y)).rgb
+               + texture2D(tDiffuse, vUv + o * 0.7).rgb + texture2D(tDiffuse, vUv - o * 0.7).rgb
+               + texture2D(tDiffuse, vUv + vec2(o.x, -o.y) * 0.7).rgb + texture2D(tDiffuse, vUv + vec2(-o.x, o.y) * 0.7).rgb;
+        float dl = dot(c - b * 0.125, vec3(0.299, 0.587, 0.114));
+        c += clamp(dl, -0.25, 0.25) * uClarity;
+      }
       float l = dot(c, vec3(0.299, 0.587, 0.114));
       c = mix(vec3(l), c, uSat);
       c = pow(max(c, 0.0), vec3(uGamma)); // tons moyens plus sombres, les lumières restent vives
@@ -36,6 +50,9 @@ const GradeShader = {
       c += uTint;
       float v = smoothstep(0.95, 0.25, length(d * vec2(1.0, 0.9)) * 1.25);
       c *= mix(1.0, v, uVig);
+      // étalonnage de la zone (ajusté numériquement sur chaque photo de référence)
+      c = pow(max(clamp(c, 0.0, 1.0) * uSlope + uOffset, 0.0), uPower);
+      c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, uRSat);
       c = mix(c, vec3(0.6, 0.02, 0.02), uHurt * smoothstep(0.2, 0.75, length(d)));
       c += uFlash;
       c += (h(vUv * uRes + fract(uTime) * 100.0) - 0.5) * uGrain;

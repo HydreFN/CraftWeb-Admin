@@ -1,7 +1,7 @@
 // Ombrelune — boucle de jeu : héros, caméra, PNJ, quêtes, combats, ennemis, boss, sauvegarde
 import * as THREE from 'three';
 import * as L from './layout.js';
-import { Engine } from './engine.js';
+import { Engine, LOOK } from './engine.js';
 import { heightAt, buildMapImage, roadWeightAt } from './terrain.js';
 import { W, collide, surfaceAt, segmentBlocked, addLight, addCircle, mushroomGeos, boxGeo, cylGeo, canopyAt } from './props.js';
 import { initCharMaterials, makeNPC, Chicken, Cat, Shade, Wisp, Colossus, faceTowards } from './characters.js';
@@ -910,11 +910,11 @@ export class Game {
     this.cave.group.visible = on;
     for (const l of this.cave.lights) l.on = on;
     for (const o of [E.terrain, this.world.root, E.water.group, E.sky.mesh, E.roads]) if (o) o.visible = !on;
-    if (!this._lightBase) this._lightBase = { moon: E.moon.intensity, hemi: E.hemi.intensity, env: E.scene.environmentIntensity, fog: E.scene.fog.density };
+    if (!this._lightBase) this._lightBase = { fog: E.scene.fog.density };
     const b = this._lightBase;
-    E.moon.intensity = on ? b.moon * 0.12 : b.moon;
-    E.hemi.intensity = on ? b.hemi * 0.8 : b.hemi;
-    E.scene.environmentIntensity = on ? 0.35 : b.env;
+    // dans la grotte : lumière imposée ; dehors, le moteur reprend l'éclairage de la zone
+    E.lightOverride = on;
+    if (on) { E.moon.intensity = LOOK.moon * 0.12; E.hemi.intensity = LOOK.hemi * 0.8; E.scene.environmentIntensity = 0.35; }
     E.scene.fog.density = on ? 0.01 : b.fog;
     E._sorted = null;
   }
