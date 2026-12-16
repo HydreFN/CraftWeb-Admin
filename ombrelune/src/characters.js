@@ -1,6 +1,6 @@
 // Personnages : rig procédural (sans squelette), PNJ, héros, animaux, ennemis et Colosse
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addRim, addMoss, taperTube, projUV } from './props.js';
 import { damp, mulberry32, lerp, clamp, smoothstep } from './util.js';
 
@@ -16,62 +16,240 @@ export function initCharMaterials(T) {
   CM.shade = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, emissive: 0x07030e });
   CM.shade.userData.key = 'shade';
   CM.shadeHull = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.11, 0.85), side: THREE.BackSide });
-  // colosse : roche moussue + veines de foudre
+  // magicien : tissus froissés, barbe en mèches, peau ridée (photo du magicien)
+  const v2 = (a) => new THREE.Vector2(a, a);
+  CM.wizRobe = addRim(new THREE.MeshStandardMaterial({ map: T.robe.map, normalMap: T.robe.normalMap, normalScale: v2(2.2), roughness: 0.88, color: 0xb8c2ff, side: THREE.DoubleSide }), 0x8a96ff, 2.2, 0.55);
+  CM.wizRobe.userData.key = 'wizRobe';
+  CM.wizHat = addRim(new THREE.MeshStandardMaterial({ map: T.hat.map, normalMap: T.hat.normalMap, normalScale: v2(2.6), roughness: 0.82, color: 0xc4ccff, side: THREE.DoubleSide }), 0x8a96ff, 2.2, 0.6);
+  CM.wizHat.userData.key = 'wizHat';
+  CM.wizBeard = addRim(new THREE.MeshStandardMaterial({ map: T.beard.map, normalMap: T.beard.normalMap, normalScale: v2(1.6), roughness: 0.9, color: 0xf2f2ff }), 0xa8b4ff, 1.8, 0.7);
+  CM.wizBeard.userData.key = 'wizBeard';
+  CM.wizSkin = addRim(new THREE.MeshStandardMaterial({ map: wizardFaceTex(), roughness: 0.72, color: 0xffffff }), 0x8a96ff, 2.6, 0.35);
+  CM.wizSkin.userData.key = 'wizSkin';
+  CM.wizWood = new THREE.MeshStandardMaterial({ map: T.bark.map, color: 0xb08860, roughness: 0.7 });
+  // colosse : roche moussue + réseau de veines de foudre (projection triplanaire, sans couture)
   const veins = veinTexture();
-  const gm = new THREE.MeshStandardMaterial({
-    map: T.rock.map, normalMap: T.rock.normalMap, normalScale: new THREE.Vector2(1.6, 1.6), roughness: 0.9, color: 0x9aa0b4,
-    emissive: 0x3a8cff, emissiveMap: veins, emissiveIntensity: 0.6,
-  });
-  addMoss(gm, 0.9);
-  const prev = gm.onBeforeCompile;
+  const gm = new THREE.MeshStandardMaterial({ map: T.rock.map, roughness: 0.9, metalness: 0.02, color: 0xffffff, emissive: 0xffffff });
   gm.userData.uTime = { value: 0 }; gm.userData.uPulse = { value: 0.3 };
-  gm.onBeforeCompile = (sh, r) => {
-    prev(sh, r);
-    sh.uniforms.uTime = gm.userData.uTime; sh.uniforms.uPulse = gm.userData.uPulse;
+  gm.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = gm.userData.uTime; sh.uniforms.uPulse = gm.userData.uPulse; sh.uniforms.tVein = { value: veins };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTP; varying vec3 vTN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTP = position; vTN = normal;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uPulse;')
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        { float mp = texture2D(map, vMapUv * 0.31 + vec2(0.37, 0.11)).g;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.19, 0.07), smoothstep(0.4, 0.56, mp) * 0.8); }`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        { float fl = 0.55 + 0.45 * sin(uTime * 3.0 - vEmissiveMapUv.y * 18.0 + vEmissiveMapUv.x * 7.0);
-          totalEmissiveRadiance *= uPulse * (0.4 + fl * 1.6) * 3.0; }`);
+      .replace('#include <common>', `#include <common>
+        varying vec3 vTP; varying vec3 vTN; uniform float uTime, uPulse; uniform sampler2D tVein;
+        vec4 triS(sampler2D t, vec3 p, vec3 w){ return texture2D(t, p.yz) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z; }`)
+      .replace('#include <map_fragment>', `
+        vec3 tw = pow(abs(normalize(vTN)), vec3(4.0)); tw /= (tw.x + tw.y + tw.z);
+        vec3 rockC = triS(map, vTP * 0.3, tw).rgb;
+        diffuseColor.rgb *= rockC * 1.7;
+        // plaques de mousse sombre (vert profond, reflets jaunes)
+        float mossN = triS(map, vTP * 0.075 + 0.37, tw).g * 0.7 + triS(map, vTP * 0.21 + 0.11, tw).g * 0.3;
+        // (valeurs linéaires de la texture : médiane ≈ 0,06)
+        float mk = smoothstep(0.05, 0.06, mossN);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.025, 0.11, 0.02) * (0.6 + rockC.g * 7.0), mk * 0.95);
+        float mossGlow = mk * (0.5 + rockC.g * 8.0);`)
+      .replace('#include <emissivemap_fragment>', `
+        { vec3 vn = triS(tVein, vTP * 0.075, tw).rgb;
+          float fl = 0.55 + 0.45 * sin(uTime * 3.0 - vTP.y * 0.9 + vTP.x * 0.4);
+          vec3 em = vec3(0.02, 0.1, 0.8) * vn.g + vec3(0.18, 0.42, 1.6) * vn.r;
+          totalEmissiveRadiance = em * uPulse * (0.6 + fl * 1.0) * 1.15 + vec3(0.006, 0.03, 0.004) * mossGlow * (1.0 - vn.g); }`);
   };
-  gm.customProgramCacheKey = () => 'golem';
+  gm.customProgramCacheKey = () => 'golem2';
   CM.golem = gm;
+  CM.golemTeeth = new THREE.MeshStandardMaterial({ color: 0xe8dcc0, roughness: 0.4, emissive: 0x3a3428, emissiveIntensity: 1.0 });
+}
+
+function wizardFaceTex() {
+  const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'), r = mulberry32(21);
+  x.fillStyle = '#d8a28a'; x.fillRect(0, 0, W, H);
+  for (let i = 0; i < 1100; i++) {
+    const px = r() * W, py = r() * H, rad = 2 + r() * 11;
+    x.fillStyle = `rgba(${(140 + r() * 70) | 0},${(80 + r() * 45) | 0},${(70 + r() * 35) | 0},${0.05 + r() * 0.09})`;
+    x.beginPath(); x.arc(px, py, rad, 0, 6.283); x.fill();
+  }
+  for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(120,70,50,${0.1 + r() * 0.15})`; x.beginPath(); x.arc(r() * W, r() * H * 0.6, 1.5 + r() * 3, 0, 6.283); x.fill(); }
+  x.lineCap = 'round';
+  const line = (pts, w, a = 0.55) => { x.strokeStyle = `rgba(85,40,36,${a})`; x.lineWidth = w; x.beginPath(); x.moveTo(pts[0][0], pts[0][1]); for (let k = 1; k < pts.length; k++) x.lineTo(pts[k][0], pts[k][1]); x.stroke(); };
+  const cx = 128;
+  // rides du front
+  for (let k = 0; k < 5; k++) { const y0 = 66 + k * 7; const pts = []; for (let u = cx - 40; u <= cx + 40; u += 5) pts.push([u, y0 + Math.sin(u * 0.16 + k * 1.3) * 1.6 + Math.abs(u - cx) * 0.07]); line(pts, 1.7, 0.5); }
+  // plis entre les sourcils
+  for (const s of [-1, 1]) line([[cx + s * 4, 104], [cx + s * 6, 94]], 1.6);
+  // pattes d'oie, cernes, sillons
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 4; k++) line([[cx + s * 38, 114 + k * 3], [cx + s * (46 + k * 2), 106 + k * 6]], 1.3);
+    line([[cx + s * 16, 124], [cx + s * 29, 128], [cx + s * 40, 124]], 1.8, 0.6);
+    line([[cx + s * 18, 130], [cx + s * 30, 134], [cx + s * 38, 131]], 1.2, 0.4);
+    line([[cx + s * 12, 138], [cx + s * 20, 156], [cx + s * 24, 176]], 2.4, 0.6);
+    line([[cx + s * 46, 140], [cx + s * 44, 160]], 1.5, 0.4);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 function veinTexture() {
-  const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
-  const x = c.getContext('2d');
-  x.fillStyle = '#000'; x.fillRect(0, 0, S, S);
-  const r = mulberry32(77);
-  x.lineCap = 'round';
-  const bolt = (px, py, ang, len, w, depth) => {
-    let cx = px, cy = py;
-    x.strokeStyle = `rgba(255,255,255,${0.55 + depth * 0.15})`;
-    x.lineWidth = w;
-    x.beginPath(); x.moveTo(cx, cy);
-    const n = 8 + Math.floor(r() * 6);
-    for (let i = 0; i < n; i++) {
-      ang += (r() - 0.5) * 1.1;
-      cx += Math.cos(ang) * len / n; cy += Math.sin(ang) * len / n;
-      x.lineTo(cx, cy);
-      if (depth > 0 && r() < 0.25) { x.stroke(); bolt(cx, cy, ang + (r() - 0.5) * 2, len * 0.5, w * 0.6, depth - 1); x.beginPath(); x.moveTo(cx, cy); x.strokeStyle = `rgba(255,255,255,${0.55 + depth * 0.15})`; x.lineWidth = w; }
+  const S = 512, r = mulberry32(77);
+  const layer = (N, width, seedOff) => {
+    const pts = [];
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) pts.push([(i + 0.12 + r() * 0.76) / N, (j + 0.12 + r() * 0.76) / N]);
+    const out = new Float32Array(S * S), T2 = Math.PI * 2;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const u0 = x / S, v0 = y / S;
+      // déformation raccordable (sinus de période entière) : fissures sinueuses
+      const u = u0 + 0.03 * Math.sin(T2 * (v0 * 3 + seedOff)) + 0.016 * Math.sin(T2 * (u0 * 5 + v0 * 2 + seedOff));
+      const v = v0 + 0.03 * Math.sin(T2 * (u0 * 3 + 0.7 + seedOff)) + 0.016 * Math.sin(T2 * (v0 * 6 - u0 * 3 + seedOff));
+      const ci = Math.floor(u * N), cj = Math.floor(v * N);
+      let f1 = 9, f2 = 9;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ii = ci + di, jj = cj + dj, wi = ((ii % N) + N) % N, wj = ((jj % N) + N) % N;
+        const p = pts[wj * N + wi], px = p[0] + (ii - wi) / N, py = p[1] + (jj - wj) / N;
+        const d = Math.hypot(u - px, v - py);
+        if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
+      }
+      const e = (f2 - f1) * S;
+      out[y * S + x] = Math.max(0, 1 - e / width);
     }
-    x.stroke();
+    return out;
   };
-  for (let i = 0; i < 14; i++) bolt(r() * S, r() * S, r() * Math.PI * 2, 160 + r() * 200, 3 + r() * 3, 2);
-  // halo doux
-  const img = x.getImageData(0, 0, S, S);
-  const c2 = document.createElement('canvas'); c2.width = c2.height = S;
-  const y = c2.getContext('2d');
-  y.filter = 'blur(6px)'; y.drawImage(c, 0, 0); y.filter = 'none';
-  y.globalCompositeOperation = 'lighter'; y.putImageData(img, 0, 0);
-  y.globalCompositeOperation = 'source-over';
-  const t = new THREE.CanvasTexture(c2);
-  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  const a = layer(7, 4.4, 0.0), b = layer(15, 2.6, 0.37);
+  const core = new Float32Array(S * S);
+  for (let i = 0; i < S * S; i++) core[i] = Math.max(a[i], b[i] * 0.32);
+  // halo : flou en boîte raccordable (deux passes)
+  const blur = (src, rad) => {
+    const tmp = new Float32Array(S * S), dst = new Float32Array(S * S), n = rad * 2 + 1;
+    for (let y = 0; y < S; y++) { let acc = 0; for (let k = -rad; k <= rad; k++) acc += src[y * S + ((k + S) % S)]; for (let x = 0; x < S; x++) { tmp[y * S + x] = acc / n; acc += src[y * S + ((x + rad + 1) % S)] - src[y * S + ((x - rad + S) % S)]; } }
+    for (let x = 0; x < S; x++) { let acc = 0; for (let k = -rad; k <= rad; k++) acc += tmp[((k + S) % S) * S + x]; for (let y = 0; y < S; y++) { dst[y * S + x] = acc / n; acc += tmp[((y + rad + 1) % S) * S + x] - tmp[((y - rad + S) % S) * S + x]; } }
+    return dst;
+  };
+  const glow = blur(blur(core, 5), 4);
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const ctx = c.getContext('2d'), img = ctx.createImageData(S, S), d = img.data;
+  for (let i = 0; i < S * S; i++) {
+    d[i * 4] = Math.min(255, Math.pow(core[i], 1.6) * 255);           // R : cœur blanc des éclairs
+    d[i * 4 + 1] = Math.min(255, (glow[i] * 1.5 + core[i] * 0.5) * 255); // G : halo bleu
+    d[i * 4 + 2] = 0; d[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
+}
+
+// ---------- magicien sculpté (photo : vieux mage au chapeau mou, à la longue barbe et à la louche) ----------
+function tube(pts, r0, r1, radial = 8, segs = 12) { return taperTube(pts.map((p) => new THREE.Vector3(...p)), r0, r1, radial, segs); }
+function mesh(geo, mat, parent) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; parent.add(m); return m; }
+function folds(geo, amp, freq, yTop, yBot) {
+  // plis verticaux d'un tissu tourné (lathe) : plus marqués vers le bas
+  const P = geo.attributes.position;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), r = Math.hypot(x, z);
+    if (r < 1e-4) continue;
+    const a = Math.atan2(z, x), t = clamp((yTop - y) / (yTop - yBot), 0, 1);
+    const d = amp * (0.25 + t) * (Math.sin(a * freq + Math.sin(a * 3 + y * 4) * 1.4) * 0.7 + Math.sin(a * freq * 2.3 + 1.7) * 0.3);
+    P.setX(i, x * (1 + d / r)); P.setZ(i, z * (1 + d / r));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+function crumple(geo, amp) {
+  const P = geo.attributes.position;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+    const d = amp * (Math.sin(x * 41 + y * 13) * Math.sin(z * 37 + y * 11) + 0.5 * Math.sin(y * 57 + x * 23));
+    P.setXYZ(i, x + d, y + d * 0.4, z - d);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+function wizardModel(c) {
+  const hr = c.hr, H = c.head.o;
+  // --- visage ridé ---
+  mesh(new THREE.SphereGeometry(hr, 32, 20).scale(1, 1.08, 0.98).translate(0, 0.19, 0), CM.wizSkin, H);
+  mesh(new THREE.SphereGeometry(0.05, 16, 12).scale(0.95, 1.15, 1.3).translate(0, 0.163, hr * 0.97), CM.wizSkin, H); // gros nez
+  for (const s of [-1, 1]) {
+    mesh(new THREE.SphereGeometry(0.023, 10, 8).translate(s * 0.03, 0.143, hr * 0.93), CM.wizSkin, H); // ailes du nez
+    mesh(new THREE.SphereGeometry(0.052, 12, 10).scale(0.42, 1.2, 0.78).rotateY(s * 0.55).translate(s * hr * 1.0, 0.185, -0.015), CM.wizSkin, H); // oreilles
+    mesh(new THREE.SphereGeometry(0.03, 10, 8).scale(1.5, 0.55, 0.6).translate(s * 0.06, 0.19, hr * 0.84), CM.wizSkin, H); // poches sous les yeux
+    mesh(new THREE.SphereGeometry(0.03, 10, 8).scale(1.2, 0.75, 0.6).translate(s * 0.092, 0.152, hr * 0.74), CM.wizSkin, H); // pommettes
+    // yeux exorbités : beaucoup de blanc, petit iris gris-bleu
+    const ex = s * 0.06, ey = 0.222, ez = hr * 0.84;
+    c.head.add(G.sph(0.04, ex, ey, ez, 1, 1.04, 0.74, 14, 10), 0xcfcac2);
+    c.head.add(G.sph(0.019, ex, ey - 0.002, ez + 0.027, 1, 1, 0.5), 0x7f97b0);
+    c.head.add(G.sph(0.0095, ex, ey - 0.002, ez + 0.033, 1, 1, 0.5), 0x050508);
+    c.head.add(G.sph(0.006, ex + 0.008, ey + 0.009, ez + 0.036), 0xffffff, 'glow', 2.4);
+    mesh(new THREE.SphereGeometry(0.046, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.42).scale(1, 0.95, 0.78).rotateX(-0.25).translate(ex, ey + 0.004, ez - 0.002), CM.wizSkin, H); // paupière haute
+    // sourcils broussailleux relevés
+    for (let k = 0; k < 4; k++) {
+      const o = k * 0.012;
+      mesh(tube([[s * (0.02 + o), 0.258 + o * 0.3, hr * 0.93], [s * (0.07 + o), 0.278 + o * 0.6, hr * 0.9], [s * (0.115 + o * 1.4), 0.3 + o * 1.4, hr * 0.74]], 0.014, 0.003, 6, 6), CM.wizBeard, H);
+    }
+  }
+  // --- moustache tombante, barbe et cheveux en mèches ---
+  for (const s of [-1, 1]) {
+    mesh(tube([[s * 0.004, 0.134, hr * 1.01], [s * 0.055, 0.124, hr * 0.99], [s * 0.1, 0.075, hr * 0.86], [s * 0.115, 0.0, hr * 0.74]], 0.024, 0.005, 8, 10), CM.wizBeard, H);
+  }
+  const beard = [];
+  for (let i = 0; i <= 14; i++) {
+    const a = -1.2 + (i / 14) * 2.4, aa = Math.abs(a), w = Math.sin(i * 2.1) * 0.012;
+    const sx = Math.sin(a) * hr * 0.9, sz = Math.cos(a) * hr * 0.8 + 0.012;
+    const L = 0.8 - aa * 0.22;
+    beard.push(tube([[sx, 0.13 - aa * 0.04, sz], [sx * 0.98 + w, 0.0, sz + 0.06], [sx * 0.78 - w, -0.22 * L / 0.8, 0.275 - aa * 0.05],
+      [sx * 0.52 + w, -0.46 * L / 0.8, 0.295 - aa * 0.06], [sx * 0.3 - w, -0.68 * L / 0.8, 0.27 - aa * 0.05], [sx * 0.18, -0.8 * L / 0.8, 0.24 - aa * 0.04]], 0.045 - aa * 0.01, 0.006, 8, 14));
+  }
+  for (const s of [-1, 1]) for (let k = 0; k < 3; k++) {
+    const o = k * 0.04;
+    beard.push(tube([[s * hr * 0.93, 0.27 - o * 0.3, -0.02 - o], [s * (0.205 + o * 0.2), 0.08, -0.04 - o], [s * (0.2 + o * 0.25), -0.16, -0.07 - o], [s * (0.18 + o * 0.2), -0.3 - k * 0.03, -0.09 - o]], 0.038, 0.007, 8, 10));
+  }
+  for (let k = -2; k <= 2; k++) beard.push(tube([[k * 0.04, 0.3, -hr * 0.86], [k * 0.06, 0.05, -0.21], [k * 0.07, -0.2, -0.22], [k * 0.07, -0.34, -0.2]], 0.04, 0.008, 8, 10));
+  mesh(mergeGeometries(beard.map((g) => g.toNonIndexed())), CM.wizBeard, H);
+  // --- très grand chapeau mou, bord large et ondulé, pointe qui retombe ---
+  const hat = new THREE.Group(); hat.position.set(0, 0.065, -0.01); hat.rotation.set(-0.1, 0, 0.05); H.add(hat);
+  const crown = tube([[0, 0.26, 0], [0, 0.45, -0.02], [0.012, 0.64, -0.06], [0.05, 0.8, -0.15], [0.12, 0.88, -0.3], [0.2, 0.84, -0.42], [0.24, 0.76, -0.47]], 0.215, 0.022, 20, 26);
+  mesh(crumple(crown, 0.011), CM.wizHat, hat);
+  {
+    const ring = new THREE.RingGeometry(0.15, 0.56, 64, 8);
+    const P = ring.attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), r = Math.hypot(x, y), a = Math.atan2(y, x), t = clamp((r - 0.15) / 0.41, 0, 1);
+      P.setXYZ(i, x, -0.11 * Math.pow(t, 1.7) + 0.035 * Math.sin(a * 5 + 1) * t * t + 0.012 * Math.sin(a * 13) * t, y);
+    }
+    ring.rotateX(Math.PI); ring.computeVertexNormals();
+    const P2 = ring.attributes.position;
+    for (let i = 0; i < P2.count; i++) P2.setY(i, -P2.getY(i));
+    ring.computeVertexNormals(); ring.translate(0, 0.275, 0);
+    mesh(crumple(ring, 0.006), CM.wizHat, hat);
+  }
+  mesh(new THREE.TorusGeometry(0.214, 0.026, 8, 28).rotateX(Math.PI / 2).translate(0, 0.295, 0), new THREE.MeshStandardMaterial({ color: 0x161c48, roughness: 0.7 }), hat);
+  // --- robe plissée, col, manches évasées ---
+  const robeLow = folds(G.lathe([[0.2, 0.17], [0.215, 0.0], [0.255, -0.3], [0.33, -0.6], [0.41, -0.86], [0.45, -0.93]], 48), 0.022, 9, 0.17, -0.93);
+  mesh(robeLow, CM.wizRobe, c.hips.o);
+  const robeUp = folds(G.lathe([[0.065, 0.44], [0.12, 0.41], [0.2, 0.34], [0.24, 0.2], [0.245, 0.04], [0.228, -0.1], [0.205, -0.15]], 40), 0.008, 7, 0.44, -0.15);
+  mesh(robeUp, CM.wizRobe, c.chest.o);
+  mesh(new THREE.TorusGeometry(0.085, 0.03, 8, 20).rotateX(Math.PI / 2).translate(0, 0.43, 0), CM.wizRobe, c.chest.o);
+  c.hips.add(G.tor(0.218, 0.018, 0, 0.1, 0), 0x3a2416);
+  for (const [arm, el, s] of [[c.armL, c.elbowL, 1], [c.armR, c.elbowR, -1]]) {
+    mesh(folds(G.lathe([[0.088, 0.05], [0.097, -0.1], [0.108, -0.29]], 20), 0.006, 6, 0.05, -0.29), CM.wizRobe, arm.o);
+    mesh(folds(G.lathe([[0.095, 0.03], [0.108, -0.1], [0.135, -0.2], [0.16, -0.26]], 24), 0.01, 6, 0.03, -0.26), CM.wizRobe, el.o);
+    // mains osseuses
+    const E = el.o;
+    mesh(new THREE.SphereGeometry(0.044, 12, 10).scale(1.05, 1.25, 0.55).translate(0, -0.31, 0.012), CM.wizSkin, E);
+    const curl = s < 0 ? 1.25 : 0.25; // main droite : serre la louche ; gauche : ouverte
+    for (let f = 0; f < 4; f++) {
+      const fx = -0.03 + f * 0.02, len = 0.052 + (f === 1 || f === 2 ? 0.01 : 0);
+      const fg = new THREE.CapsuleGeometry(0.0105, len, 3, 6).translate(0, -len / 2 - 0.01, 0).rotateX(curl).translate(fx, -0.355, 0.012);
+      mesh(fg, CM.wizSkin, E);
+      mesh(new THREE.SphereGeometry(0.0125, 8, 6).translate(fx, -0.352, 0.014), CM.wizSkin, E); // jointures
+    }
+    mesh(new THREE.CapsuleGeometry(0.012, 0.045, 3, 6).translate(0, -0.03, 0).rotateZ(s * 0.9).rotateX(curl * 0.6).translate(s * -0.042, -0.3, 0.025), CM.wizSkin, E);
+  }
+  // --- grande louche en bois, tenue près du cuilleron : il touille dans le chaudron et goûte à la bouche ---
+  const E = c.elbowR.o;
+  mesh(new THREE.CylinderGeometry(0.013, 0.016, 0.56, 8).translate(0, -0.13, 0.035).rotateX(0.08), CM.wizWood, E);
+  const bowl = new THREE.SphereGeometry(0.068, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1, 0.62, 1.25);
+  mesh(bowl.rotateX(-Math.PI / 2).translate(0, -0.44, 0.06), CM.wizWood, E);
 }
 
 // ---------- outils de géométrie colorée ----------
@@ -175,16 +353,18 @@ export class Humanoid {
       arm.add(G.sph(0.075 * thick, 0, 0, 0), sleeve, o.armKind || 'cloth');
       arm.add(G.cap(0.062 * thick, 0.17, 0, -0.14, 0), sleeve, o.armKind || 'cloth');
       el.add(G.cap(0.055 * thick, 0.15, 0, -0.12, 0), o.forearm ?? sleeve, o.armKind || 'cloth');
-      el.add(G.sph(0.058 * (o.bigHands || 1), 0, -0.27, 0.01, 0.9, 1.1, 0.75), o.gloves ?? skin, o.gloveKind || 'cloth');
+      if (!o.noHands) el.add(G.sph(0.058 * (o.bigHands || 1), 0, -0.27, 0.01, 0.9, 1.1, 0.75), o.gloves ?? skin, o.gloveKind || 'cloth');
     }
     // tête
     const h = this.head, hr = o.headR ?? 0.165;
     h.add(G.cyl(0.06, 0.07, 0.1, 0, -0.02, 0), skin);
-    h.add(G.sph(hr, 0, 0.19, 0, 1, 1.04, 0.98, 16, 12), skin);
-    for (const s of [-1, 1]) h.add(G.sph(0.035, s * hr * 0.98, 0.18, -0.005, 0.5, 1, 0.8), skin);
-    h.add(G.sph(o.noseR ?? 0.032, 0, 0.16, hr * 0.98, 1, 0.9, 1.15), o.noseColor ?? skin);
-    h.add(G.box(0.06, 0.012, 0.02, 0, 0.09, hr * 0.9), 0x6a2a2a);
-    eyes(h, { y: 0.215, z: hr * 0.8, r: o.eyeR ?? 0.048, spread: o.eyeSpread ?? 0.066, iris: o.iris ?? 0x3a6ad8 });
+    if (!o.noFace) {
+      h.add(G.sph(hr, 0, 0.19, 0, 1, 1.04, 0.98, 16, 12), skin);
+      for (const s of [-1, 1]) h.add(G.sph(0.035, s * hr * 0.98, 0.18, -0.005, 0.5, 1, 0.8), skin);
+      h.add(G.sph(o.noseR ?? 0.032, 0, 0.16, hr * 0.98, 1, 0.9, 1.15), o.noseColor ?? skin);
+      h.add(G.box(0.06, 0.012, 0.02, 0, 0.09, hr * 0.9), 0x6a2a2a);
+      eyes(h, { y: 0.215, z: hr * 0.8, r: o.eyeR ?? 0.048, spread: o.eyeSpread ?? 0.066, iris: o.iris ?? 0x3a6ad8 });
+    }
     this.hr = hr; this.skin = skin;
     return this;
   }
@@ -235,7 +415,7 @@ export class Humanoid {
       case 'stir': {
         // touille… puis goûte à la cuillère, toutes les neuf secondes
         const tp = t % 9, w = smoothstep(6.6, 7.0, tp) * (1 - smoothstep(8.3, 8.7, tp));
-        AR.x = lerp(-0.95 + Math.sin(t * 2.4) * 0.15, -2.2, w); AR.z = lerp(-0.15 + Math.cos(t * 2.4) * 0.3, -0.4, w); ER.x = lerp(-0.6, -1.55, w);
+        AR.x = lerp(-0.95 + Math.sin(t * 2.4) * 0.15, -1.18, w); AR.z = lerp(-0.15 + Math.cos(t * 2.4) * 0.3, -0.6, w); ER.x = lerp(-0.6, -1.95, w);
         C.x += 0.12 * (1 - w); Hd.x += 0.15 - 0.32 * w; AL.x = -0.3; EL.x = -0.6;
         this.tasting = w > 0.6;
         break;
@@ -294,33 +474,8 @@ export const LOOKS = {
     c.staffTip = new THREE.Object3D(); c.staffTip.position.set(0, 0.72, 0.02); c.elbowR.o.add(c.staffTip);
   },
   zephyrin(c) {
-    c.std({ skin: 0xf2caa8, pants: 0x232e78, boots: 0x3a2618, shirt: 0x26359a, sleeve: 0x2a3aa8, belt: 0x7a5a2a, noLegs: true, noseR: 0.06, eyeR: 0.058, eyeSpread: 0.074, iris: 0x2a7ae8, headR: 0.17 });
-    // robe longue
-    c.hips.add(G.lathe([[0.0, 0.16], [0.2, 0.14], [0.22, 0.0], [0.28, -0.35], [0.36, -0.7], [0.44, -0.92]], 16), 0x26359a);
-    c.hips.add(G.lathe([[0.445, -0.92], [0.45, -0.88], [0.37, -0.68]], 16), 0x1a2470);
-    c.chest.add(G.lathe([[0.12, 0.42], [0.2, 0.3], [0.24, 0.05], [0.21, -0.12]], 14), 0x2a3aa8);
-    // étoiles brodées
-    const robeR = (y) => (y > -0.35 ? 0.22 + (-y / 0.35) * 0.06 : y > -0.7 ? 0.28 + ((-y - 0.35) / 0.35) * 0.08 : 0.36 + ((-y - 0.7) / 0.22) * 0.08) + 0.012;
-    for (let i = 0; i < 11; i++) { const a = i * 1.9, y = -0.12 - (i % 5) * 0.15; c.hips.add(G.sph(0.02, Math.sin(a) * robeR(y), y, Math.cos(a) * robeR(y)), 0xffe28a, 'glow', 1.8); }
-    // barbe très longue + moustache
-    c.beard(0xf0f2ff, 0.52, 0.17);
-    // grande barbe qui tombe devant la robe jusqu'à la ceinture
-    c.head.add(G.cone(0.2, 0.8, 0, 0, 0, 12).rotateX(Math.PI).scale(1, 1, 0.42).rotateX(-0.14).translate(0, 0.1, c.hr * 0.62 + 0.15), 0xeef0ff);
-    for (const s of [-1, 1]) c.head.add(G.cone(0.08, 0.6, 0, 0, 0, 8).rotateX(Math.PI).scale(1, 1, 0.5).rotateZ(s * 0.12).rotateX(-0.12).translate(s * 0.1, 0.08, c.hr * 0.62 + 0.12), 0xdfe2f4);
-    c.head.add(G.sph(0.1, 0, 0.1, c.hr * 0.55, 1.5, 0.7, 0.9), 0xf0f2ff);
-    for (const s of [-1, 1]) c.head.add(G.sph(0.06, s * 0.13, 0.17, 0.04, 0.7, 1.1, 1), 0xf0f2ff);
-    // grand chapeau mou
-    const pts = [];
-    for (let i = 0; i <= 6; i++) { const k = i / 6; pts.push(new THREE.Vector3(Math.sin(k * 2.2) * 0.12 * k * 2.4 - 0.02, 0.3 + k * 0.62 - k * k * 0.18, -k * k * 0.32)); }
-    const hat = taperTube(pts, 0.19, 0.02, 12, 14);
-    c.head.add(hat, 0x2c46c0);
-    c.head.add(G.cyl(0.36, 0.38, 0.03, 0, 0.29, 0, 18).scale(1, 1, 0.95), 0x2a40b0);
-    c.head.add(G.tor(0.185, 0.028, 0, 0.33, 0), 0x6a4a2a);
-    for (let i = 0; i < 4; i++) c.head.add(G.box(0.07, 0.07, 0.02, Math.sin(i * 1.7) * 0.12, 0.42 + i * 0.1, 0.12 - i * 0.04).rotateZ(i), [0x3a5ad0, 0x1f2f8a, 0x4a6ae0, 0x2338a0][i]);
-    c.head.add(G.sph(0.035, pts[6].x, pts[6].y, pts[6].z), 0xffe28a, 'glow', 2);
-    // cuillère en bois
-    c.elbowR.add(G.cyl(0.014, 0.016, 0.55, 0, -0.62, 0.06).rotateX(0.25), 0x8a6238);
-    c.elbowR.add(G.sph(0.045, 0, -0.66, -0.1, 1, 0.5, 1.3), 0x8a6238);
+    c.std({ skin: 0xd8a28a, pants: 0x1c2468, boots: 0x2a1c14, shirt: 0x1f2a78, sleeve: 0x1f2a78, belt: 0x4a3020, noLegs: true, noFace: true, noHands: true, headR: 0.17 });
+    wizardModel(c);
   },
   berthe(c) {
     c.std({ skin: 0xe9b894, pants: 0x4a5a32, boots: 0x3a2818, shirt: 0x6a7a3e, sleeve: 0xd8c8a8, belt: 0x5a3a22, belly: 1.25, noLegs: true, iris: 0x5a8a3a, noseR: 0.038 });
@@ -576,62 +731,127 @@ function rocky(geo, amt, seed, tile = 3) {
   return g;
 }
 
+// bruit de valeur 3D (formes organiques du colosse)
+function h3(x, y, z) { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); }
+function vnoise3(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  let xf = x - xi, yf = y - yi, zf = z - zi;
+  xf = xf * xf * (3 - 2 * xf); yf = yf * yf * (3 - 2 * yf); zf = zf * zf * (3 - 2 * zf);
+  const L = (a, b, t) => a + (b - a) * t;
+  return L(L(L(h3(xi, yi, zi), h3(xi + 1, yi, zi), xf), L(h3(xi, yi + 1, zi), h3(xi + 1, yi + 1, zi), xf), yf),
+    L(L(h3(xi, yi, zi + 1), h3(xi + 1, yi, zi + 1), xf), L(h3(xi, yi + 1, zi + 1), h3(xi + 1, yi + 1, zi + 1), xf), yf), zf);
+}
+// bloc de roche arrondi et bosselé (ellipsoïde déformé, normales lisses)
+function rockBlob(sx, sy, sz, { amp = 0.12, freq = 1.4, seed = 1, detail = 3, flatTop = 0 } = {}) {
+  let g = new THREE.IcosahedronGeometry(1, detail);
+  g.deleteAttribute('uv'); g.deleteAttribute('normal');
+  g = mergeVertices(g);
+  const P = g.attributes.position;
+  for (let i = 0; i < P.count; i++) {
+    let x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+    const n = vnoise3(x * freq + seed * 7.13, y * freq + seed * 1.7, z * freq) - 0.5;
+    const n2 = vnoise3(x * freq * 2.9 + 3.3, y * freq * 2.9 + seed, z * freq * 2.9 + 1.1) - 0.5;
+    const k = 1 + (n + n2 * 0.4) * amp * 2;
+    if (flatTop && y > 1 - flatTop) y = 1 - flatTop + (y - (1 - flatTop)) * 0.35;
+    P.setXYZ(i, x * k * sx, y * k * sy, z * k * sz);
+  }
+  g.computeVertexNormals();
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(P.count * 2), 2));
+  return g;
+}
+const place = (g, x, y, z, rx = 0, ry = 0, rz = 0) => g.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x, y, z);
+
 export class Colossus {
   constructor() {
     this.root = new THREE.Group();
     this.rise = new THREE.Group(); this.root.add(this.rise);
     const parts = [];
     const add = (geo) => parts.push(geo);
-    // tête : blocs de pierre
+    // ---- tête : gros bloc arrondi au sommet aplati, front lourd en V, nez large, mâchoire et crocs ----
     const head = new THREE.Group(); head.position.set(0, 8, 0); this.rise.add(head);
     this.head = head;
-    const hp = [];
-    hp.push(rocky(new THREE.BoxGeometry(9, 10, 8, 4, 4, 4), 0.08, 3));
-    hp.push(rocky(new THREE.BoxGeometry(10, 2.2, 3, 4, 2, 2).translate(0, 2.2, 3.6), 0.1, 4));
-    hp.push(rocky(new THREE.BoxGeometry(2.2, 3.6, 2.6, 2, 2, 2).translate(0, -0.6, 4.6), 0.12, 5));
-    hp.push(rocky(new THREE.BoxGeometry(8, 3.4, 6.5, 3, 2, 3).translate(0, -5.4, 1.2), 0.1, 6));
-    hp.push(rocky(new THREE.BoxGeometry(3.2, 6, 5.5, 2, 3, 3).translate(-5.4, 1, -0.5), 0.12, 7));
-    hp.push(rocky(new THREE.BoxGeometry(3.2, 6, 5.5, 2, 3, 3).translate(5.4, 1, -0.5), 0.12, 8));
-    hp.push(rocky(new THREE.BoxGeometry(7, 2.5, 6, 3, 2, 3).translate(0, 5.6, -0.6), 0.14, 9));
-    const hm = new THREE.Mesh(mergeGeometries(hp.map((g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); return g; })), CM.golem);
+    const hp = [
+      rockBlob(4.7, 5.6, 4.3, { amp: 0.07, freq: 1.1, seed: 3, detail: 4, flatTop: 0.25 }).translate(0, 0.4, -0.2),
+      place(rockBlob(2.7, 1.0, 1.25, { amp: 0.12, seed: 4, detail: 3 }), -2.0, 1.6, 3.5, 0, 0.18, -0.32),
+      place(rockBlob(2.7, 1.0, 1.25, { amp: 0.12, seed: 5, detail: 3 }), 2.0, 1.6, 3.5, 0, -0.18, 0.32),
+      place(rockBlob(1.3, 1.2, 1.0, { amp: 0.1, seed: 6, detail: 3 }), 0, -0.35, 4.2),
+      place(rockBlob(1.5, 1.15, 1.05, { amp: 0.1, seed: 7, detail: 2 }), -2.7, -0.55, 2.95),
+      place(rockBlob(1.5, 1.15, 1.05, { amp: 0.1, seed: 8, detail: 2 }), 2.7, -0.55, 2.95),
+      place(rockBlob(2.7, 0.95, 1.2, { amp: 0.1, seed: 9, detail: 3 }), 0, -1.7, 3.55),
+      place(rockBlob(3.4, 1.7, 2.9, { amp: 0.1, seed: 10, detail: 3 }), 0, -3.7, 2.0),
+      place(rockBlob(1.6, 2.4, 1.2, { amp: 0.15, seed: 11, detail: 2 }), -4.6, 0.6, -0.3, 0, 0, 0.15),
+      place(rockBlob(1.6, 2.4, 1.2, { amp: 0.15, seed: 12, detail: 2 }), 4.6, 0.6, -0.3, 0, 0, -0.15),
+    ];
+    const hm = new THREE.Mesh(mergeGeometries(hp), CM.golem);
     hm.castShadow = true; hm.receiveShadow = true;
     head.add(hm);
-    // orbites + yeux
-    const eyeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 1.4, 4.0) });
+    // orbites + yeux en amande, inclinés (regard furieux)
+    const eyeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.6, 3.2) });
     const sockMat = new THREE.MeshBasicMaterial({ color: 0x020208 });
+    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x1a2436 });
     this.eyes = [];
     for (const s of [-1, 1]) {
-      const sock = new THREE.Mesh(new THREE.SphereGeometry(1.25, 14, 10), sockMat); sock.scale.set(1.2, 0.7, 0.5); sock.position.set(s * 2.3, 0.9, 4.15); head.add(sock);
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.62, 14, 10), eyeMat.clone()); eye.scale.set(1.25, 0.65, 0.5); eye.position.set(s * 2.3, 0.85, 4.5); head.add(eye);
+      const sock = new THREE.Mesh(new THREE.SphereGeometry(1.3, 16, 10), sockMat);
+      sock.scale.set(1.25, 0.62, 0.5); sock.rotation.z = s * 0.3; sock.position.set(s * 2.05, 0.72, 3.85); head.add(sock);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.8, 18, 12), eyeMat.clone());
+      eye.scale.set(1.25, 0.65, 0.5); eye.rotation.z = s * 0.3; eye.position.set(s * 2.05, 0.7, 4.22); head.add(eye);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8), pupilMat);
+      pupil.position.set(-s * 0.12, -0.04, 0.66); eye.add(pupil);
       this.eyes.push(eye);
     }
-    const mouth = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.5, 0.6), sockMat); mouth.position.set(0, -3.2, 4.45); head.add(mouth);
+    // narines
+    for (const s of [-1, 1]) { const nn = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), sockMat); nn.scale.set(1.2, 0.7, 0.8); nn.position.set(s * 0.55, -0.95, 4.85); head.add(nn); }
+    // bouche large et sombre + rangées de crocs
+    const mouth = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 10).scale(2.55, 0.62, 0.75), sockMat); mouth.position.set(0, -2.55, 3.85); head.add(mouth);
     this.mouth = mouth;
-    // torse enfoui
-    const chest = new THREE.Mesh(rocky(new THREE.BoxGeometry(15, 9, 7, 4, 3, 3).translate(0, -1.8, -1.6), 0.08, 12), CM.golem);
+    const teeth = [];
+    for (let i = 0; i < 11; i++) {
+      const x = -2.15 + i * 0.43, fang = i === 2 || i === 8, h = fang ? 1.15 : 0.62 + (i % 2) * 0.1, r = fang ? 0.34 : 0.24;
+      teeth.push(new THREE.ConeGeometry(r, h, 6).rotateX(Math.PI).translate(x, -2.02 - h / 2, 4.5 - x * x * 0.07));
+    }
+    for (let i = 0; i < 9; i++) {
+      const x = -1.75 + i * 0.44, fang = i === 1 || i === 7, h = fang ? 0.9 : 0.5, r = fang ? 0.3 : 0.22;
+      teeth.push(new THREE.ConeGeometry(r, h, 6).translate(x, -3.1 + h / 2, 4.42 - x * x * 0.07));
+    }
+    head.add(new THREE.Mesh(mergeGeometries(teeth), CM.golemTeeth));
+    // ---- torse, cou et épaules massives ----
+    const body = [
+      rockBlob(7.8, 6.6, 4.8, { amp: 0.1, freq: 0.9, seed: 13, detail: 3 }).translate(0, -3.2, -1.7),
+      rockBlob(3.5, 3.0, 3.1, { amp: 0.1, seed: 14, detail: 3 }).translate(0, 2.4, -0.7),
+      rockBlob(3.7, 3.3, 3.5, { amp: 0.12, seed: 15, detail: 3 }).translate(-9.3, 1.9, -2.0),
+      rockBlob(3.7, 3.3, 3.5, { amp: 0.12, seed: 16, detail: 3 }).translate(9.3, 1.9, -2.0),
+    ];
+    const chest = new THREE.Mesh(mergeGeometries(body), CM.golem); chest.castShadow = true;
     this.rise.add(chest);
-    // épaules + bras + mains
+    // ---- bras, avant-bras, mains aux gros doigts arrondis ----
     this.hands = [];
     for (const s of [-1, 1]) {
-      const sh = new THREE.Mesh(rocky(new THREE.BoxGeometry(6, 5, 6, 3, 3, 3), 0.12, 20 + s), CM.golem);
-      sh.position.set(s * 9.5, 2, -2); this.rise.add(sh);
       const arm = new THREE.Group(); arm.position.set(s * 10.5, 1.5, -1); this.rise.add(arm);
-      const up = new THREE.Mesh(rocky(new THREE.BoxGeometry(3.4, 9, 3.4, 2, 4, 2).translate(0, -4.5, 0), 0.1, 30 + s), CM.golem); arm.add(up);
+      const up = new THREE.Mesh(mergeGeometries([
+        rockBlob(2.05, 4.9, 2.05, { amp: 0.12, seed: 20 + s, detail: 3 }).translate(0, -4.3, 0),
+        rockBlob(2.0, 2.0, 2.0, { amp: 0.1, seed: 22 + s, detail: 2 }).translate(0, -8.4, 0),
+      ]), CM.golem);
+      up.castShadow = true; arm.add(up);
       const fore = new THREE.Group(); fore.position.set(0, -8.5, 0); arm.add(fore);
-      fore.add(new THREE.Mesh(rocky(new THREE.BoxGeometry(3.2, 8, 3.2, 2, 4, 2).translate(0, -4, 0), 0.1, 40 + s), CM.golem));
+      const fm = new THREE.Mesh(rockBlob(1.9, 4.6, 1.9, { amp: 0.12, seed: 30 + s, detail: 3 }).translate(0, -4.1, 0), CM.golem); fm.castShadow = true; fore.add(fm);
       const hand = new THREE.Group(); hand.position.set(0, -8.5, 0); fore.add(hand);
-      hand.add(new THREE.Mesh(rocky(new THREE.BoxGeometry(4.6, 1.8, 4.2, 3, 2, 3), 0.1, 50 + s), CM.golem));
+      const palm = new THREE.Mesh(mergeGeometries([
+        rockBlob(2.55, 1.15, 2.35, { amp: 0.1, seed: 40 + s, detail: 3 }).translate(0, -0.2, 0.5),
+        place(rockBlob(0.75, 1.3, 0.75, { amp: 0.12, seed: 44 + s, detail: 2 }), s * 2.35, -0.45, 1.1, 0.6, 0, s * 0.7),
+      ]), CM.golem);
+      palm.castShadow = true; hand.add(palm);
       const fingers = [];
       for (let f = 0; f < 4; f++) {
         let par = hand; const segs = [];
         for (let k = 0; k < 3; k++) {
           const j = new THREE.Group(); j.position.set(k === 0 ? -1.65 + f * 1.1 : 0, k === 0 ? 0 : -1.25, k === 0 ? 1.7 : 0); par.add(j);
-          j.add(new THREE.Mesh(rocky(new THREE.BoxGeometry(0.95, 1.35, 0.95, 1, 2, 1).translate(0, -0.6, 0), 0.12, 60 + f * 3 + k), CM.golem));
+          const fr = k === 2 ? 0.56 : 0.66;
+          const fg = new THREE.Mesh(rockBlob(fr, 0.86, fr, { amp: 0.1, seed: 50 + f * 3 + k, detail: 2 }).translate(0, -0.6, 0), CM.golem);
+          fg.castShadow = k === 0; j.add(fg);
           segs.push(j); par = j;
         }
         fingers.push(segs);
       }
-      // cristal faible sur le dos de la main
       this.hands.push({ arm, fore, hand, fingers, side: s });
     }
     // cristaux (points faibles)
@@ -669,7 +889,7 @@ export class Colossus {
     for (const e of this.eyes) {
       const k = this.state === 'dormant' ? 0.3 + 0.08 * Math.sin(t) : this.state === 'dead' ? Math.max(0, e.userData.k - dt * 0.4) : 1;
       e.userData.k = k;
-      e.material.color.setRGB(0.8 * k, 2.2 * k, 6 * k);
+      e.material.color.setRGB(1.05 * k, 1.15 * k, 1.45 * k);
       e.scale.y = this.state === 'dormant' ? 0.24 : 0.65;
     }
     // tête qui suit la cible
@@ -683,6 +903,9 @@ export class Colossus {
     // bras
     for (const h of this.hands) {
       let ax = -0.55, fx = -0.5, fz = 0, k = 6;
+      // au réveil : une main énorme se dresse, doigts écartés (comme sur la photo)
+      const raised = this.state === 'rising' && h.side === -1 && !this.slam;
+      if (raised) { ax = -2.75; fx = -0.12; fz = 0.3; k = 2.2; }
       if (this.slam && this.slam.side === h.side) {
         const st = this.slam.t;
         fz = -h.side * 0.4;
@@ -693,7 +916,7 @@ export class Colossus {
       h.arm.rotation.x = damp(h.arm.rotation.x, ax, k, dt);
       h.fore.rotation.x = damp(h.fore.rotation.x, fx, k, dt);
       h.arm.rotation.z = damp(h.arm.rotation.z, h.side * 0.25 + fz, k, dt);
-      h.fingers.forEach((f, i) => f.forEach((j) => { j.rotation.x = 0.35 + Math.sin(t * 1.3 + i) * 0.1; }));
+      h.fingers.forEach((f, i) => f.forEach((j) => { j.rotation.x = raised ? 0.06 + Math.sin(t * 2 + i) * 0.04 : 0.35 + Math.sin(t * 1.3 + i) * 0.1; j.rotation.z = raised ? (i - 1.5) * 0.12 : 0; }));
     }
     for (const c of this.crystals) if (c.alive) { c.mesh.rotation.y += dt * 1.5; const k = 1 + Math.sin(t * 4) * 0.2; c.mesh.material.color.setRGB(1.2 * k, 2.4 * k, 5 * k); }
   }

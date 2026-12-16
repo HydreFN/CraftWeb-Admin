@@ -400,7 +400,7 @@ export function buildWorld(scene, M, T, quality = 1) {
     addCircle(cx, cz, 1.0);
     anchors.cauldron = V3(cx, cy + 0.95, cz);
     anchors.zephyrin = V3(cx + 0.4, cy, cz + 1.85); // derrière le chaudron, face au sentier (comme sur la photo)
-    const lc = addLight(cx, cy + 1.8, cz, 0x3cff9a, 4.2, 11, 0.25, 3);
+    const lc = addLight(cx, cy + 1.8, cz, 0x8fe8c4, 3.2, 10, 0.25, 3);
     W.fires.push({ x: cx, y: cy + 1.05, z: cz, kind: 'cauldron', light: lc });
     addGlow(cx, cy, cz, 7, 0x2cff8a, 0.3);
     // muret en ruine + lanterne
@@ -426,7 +426,7 @@ export function buildWorld(scene, M, T, quality = 1) {
     anchors.runeCircle = V3(cx, cy + 0.06, cz);
   }
   // fioles : matériaux
-  M.brew = new THREE.MeshStandardMaterial({ color: 0x14241a, roughness: 0.12, metalness: 0.2, emissive: 0x1d6a3c, emissiveIntensity: 0.7, envMapIntensity: 1.6 });
+  M.brew = new THREE.MeshStandardMaterial({ color: 0x18241c, roughness: 0.15, metalness: 0.2, emissive: 0x1a4a32, emissiveIntensity: 0.35, envMapIntensity: 1.4 });
   M.glass = new THREE.MeshStandardMaterial({ color: 0x9fb8ff, transparent: true, opacity: 0.35, roughness: 0.05, metalness: 0.1, envMapIntensity: 2.5, depthWrite: false });
   for (const [k, c] of Object.entries({ green: 0x3cff8a, purple: 0xa45cff, blue: 0x3c8cff, pink: 0xff5cc4 })) M['potion_' + k] = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: c, emissiveIntensity: 3 });
   root.add(GB.build(M, { name: 'grove' }));
